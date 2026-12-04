@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2314181f'/%3E%3Cpath d='M5 10h22l-3 5-3-3-3 3-3-3-3 3-4-5zm0 12h22l-3-5-3 3-3-3-3 3-3-3-4 5z' fill='%23ef4444'/%3E%3C/svg%3E" />
+    <title>DAILY PULSE NEWS — WORD EATER</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- 普通のニュースサイト風ヘッダー -->
+      <header class="news-header">
+        <div class="header-top-bar">
+          <div class="header-date" id="header-date"></div>
+          <div class="header-meta-actions">
+            <button type="button" class="chip-btn" id="btn-refresh-news" title="無料ニュースを再取得">更新</button>
+            <button type="button" class="chip-btn chip-danger" id="btn-open-codex">
+              概念図鑑 <span id="codex-badge" class="badge-count">0/18</span>
+            </button>
+            <button type="button" class="chip-btn" id="btn-open-settings">設定</button>
+          </div>
+        </div>
+
+        <div class="header-brand-row">
+          <div class="brand-title-wrap">
+            <h1 class="brand-logo" id="brand-logo">DAILY PULSE</h1>
+            <span class="brand-sub" id="brand-sub">国内・国際・経済・科学ニュース</span>
+          </div>
+          <div class="collapse-meter" id="collapse-meter" title="捕食によってニュースから失われた言葉の割合">
+            <span class="collapse-label">語彙欠損</span>
+            <strong class="collapse-value" id="collapse-value">0.0%</strong>
+          </div>
+        </div>
+
+        <!-- 速報ティッカー -->
+        <div class="breaking-bar" role="status" aria-live="polite">
+          <span class="breaking-tag" id="breaking-tag">速報</span>
+          <div class="breaking-text" id="breaking-text">ニュースを読み込み中…</div>
+        </div>
+
+        <!-- カテゴリタブ -->
+        <nav class="category-nav" id="category-nav" aria-label="ニュースカテゴリ">
+          <button type="button" class="cat-tab active" data-cat="all">総合</button>
+          <button type="button" class="cat-tab" data-cat="top">主要</button>
+          <button type="button" class="cat-tab" data-cat="society">社会</button>
+          <button type="button" class="cat-tab" data-cat="economy">経済</button>
+          <button type="button" class="cat-tab" data-cat="science">科学</button>
+          <button type="button" class="cat-tab" data-cat="world">国際</button>
+          <button type="button" class="cat-tab cat-anomaly" data-cat="anomaly">⚠異変</button>
+        </nav>
+      </header>
+
+      <!-- 顎刃（アギトバ）の自律巡回コンパクトバー -->
+      <section class="hunter-strip" aria-label="概念喰らいステータス">
+        <div class="hunter-strip-left">
+          <span class="hunter-dot" id="auto-hunt-dot"></span>
+          <span class="hunter-strip-text" id="auto-hunt-status">顎刃・自律巡回中…</span>
+        </div>
+        <div class="hunter-strip-right">
+          <button type="button" class="mini-action-btn" id="btn-quick-hunt">大悪魔一覧</button>
+        </div>
+      </section>
+
+      <!-- メイン2カラム（スマホは1カラム） -->
+      <main class="news-layout">
+        <section class="news-feed-col" aria-label="ニュース記事一覧">
+          <div class="source-strip" id="source-strip"></div>
+          <div id="hero-article"></div>
+          <div class="article-list" id="article-list"></div>
+        </section>
+
+        <aside class="news-sidebar" aria-label="トレンドと異変ボード">
+          <section class="side-card">
+            <h2 class="side-title" id="side-trend-title">急上昇トレンドワード</h2>
+            <div class="trend-list" id="trend-list"></div>
+          </section>
+
+          <section class="side-card side-card-alert">
+            <h2 class="side-title">大悪魔 警戒ファイル</h2>
+            <p class="side-hint">記事から弱点概念の悪魔を見つけて先に喰らうと、大悪魔の技や装甲が世界から消えます。</p>
+            <div class="boss-board" id="boss-board"></div>
+          </section>
+
+          <section class="side-card">
+            <h2 class="side-title">最近の消失ログ</h2>
+            <div class="erasure-log" id="erasure-log"></div>
+          </section>
+        </aside>
+      </main>
+
+      <!-- トースト通知 -->
+      <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+      <!-- 記事詳細モーダル -->
+      <div class="modal-backdrop hidden" id="article-modal" role="dialog" aria-modal="true" aria-labelledby="modal-article-title">
+        <div class="modal-sheet article-sheet">
+          <div class="modal-head">
+            <span class="modal-kicker" id="modal-article-meta"></span>
+            <button type="button" class="icon-close" id="btn-close-article" aria-label="閉じる">✕</button>
+          </div>
+          <div class="modal-body">
+            <h2 class="detail-title" id="modal-article-title"></h2>
+            <div class="detail-erasure-note hidden" id="modal-article-erasure-note"></div>
+            <div class="detail-paragraphs" id="modal-article-body"></div>
+            <div class="detail-external-wrap hidden" id="modal-article-link-wrap">
+              <a id="modal-article-link" target="_blank" rel="noopener noreferrer">元記事を開く ↗</a>
+            </div>
+            <!-- 異変記事のみ：悪魔情報＆出撃パネル -->
+            <div class="devil-intel-box hidden" id="modal-devil-box"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2D Canvas 手動バトルモーダル -->
+      <div class="modal-backdrop hidden" id="battle-modal" role="dialog" aria-modal="true" aria-label="悪魔討伐バトル">
+        <div class="battle-shell">
+          <div class="battle-topbar">
+            <div>
+              <div class="battle-kicker">CONCEPT HUNT // MANUAL BATTLE</div>
+              <h2 class="battle-title" id="battle-devil-name">爆弾の悪魔</h2>
+            </div>
+            <button type="button" class="battle-retreat-btn" id="btn-battle-retreat">撤退</button>
+          </div>
+
+          <div class="battle-synergy-bar hidden" id="battle-synergy-bar"></div>
+
+          <div class="battle-hud">
+            <div class="hp-col">
+              <div class="hp-label"><span>顎刃（あなた）</span><span id="battle-player-hp-text">100 / 100</span></div>
+              <div class="hp-track"><div class="hp-fill hp-player" id="battle-player-hp-bar"></div></div>
+            </div>
+            <div class="combo-pill" id="battle-combo">0 HIT</div>
+            <div class="hp-col">
+              <div class="hp-label"><span id="battle-enemy-concept">概念</span><span id="battle-enemy-hp-text">200 / 200</span></div>
+              <div class="hp-track"><div class="hp-fill hp-enemy" id="battle-enemy-hp-bar"></div></div>
+            </div>
+          </div>
+
+          <div class="battle-stage-wrap">
+            <canvas id="battle-canvas" width="420" height="260"></canvas>
+          </div>
+
+          <div class="battle-intent" id="battle-intent">様子をうかがっている…</div>
+
+          <div class="battle-controls">
+            <button type="button" class="b-btn b-slash" id="btn-act-slash">
+              <strong>斬撃</strong>
+              <span>連撃コンボ [Space]</span>
+            </button>
+            <button type="button" class="b-btn b-dodge" id="btn-act-dodge">
+              <strong>回避</strong>
+              <span>予兆でジャスト [Shift]</span>
+            </button>
+            <button type="button" class="b-btn b-bite" id="btn-act-bite">
+              <strong>噛みつき</strong>
+              <span id="btn-act-bite-sub">装甲貫通 [L]</span>
+            </button>
+            <button type="button" class="b-btn b-eat" id="btn-act-eat" disabled>
+              <strong>捕食（EAT）</strong>
+              <span id="btn-act-eat-sub">HP28%以下で解禁 [E]</span>
+            </button>
+          </div>
+
+          <!-- バトル結果オーバーレイ -->
+          <div class="battle-result-card hidden" id="battle-result-card">
+            <h3 id="battle-result-title"></h3>
+            <p id="battle-result-desc"></p>
+            <div class="battle-result-actions">
+              <button type="button" class="primary-btn" id="btn-battle-back-news">ニュース紙面へ戻る</button>
+              <button type="button" class="secondary-btn hidden" id="btn-battle-retry">再挑戦</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 概念図鑑（捕食済み・未発見・復元）モーダル -->
+      <div class="modal-backdrop hidden" id="codex-modal" role="dialog" aria-modal="true" aria-label="概念図鑑">
+        <div class="modal-sheet codex-sheet">
+          <div class="modal-head">
+            <span class="modal-kicker">概念図鑑 — 喰われた言葉はニュースから消える</span>
+            <button type="button" class="icon-close" id="btn-close-codex" aria-label="閉じる">✕</button>
+          </div>
+          <div class="modal-body" id="codex-body"></div>
+        </div>
+      </div>
+
+      <!-- 設定モーダル -->
+      <div class="modal-backdrop hidden" id="settings-modal" role="dialog" aria-modal="true" aria-label="設定">
+        <div class="modal-sheet settings-sheet">
+          <div class="modal-head">
+            <span class="modal-kicker">紙面・自律捕食・画質設定</span>
+            <button type="button" class="icon-close" id="btn-close-settings" aria-label="閉じる">✕</button>
+          </div>
+          <div class="modal-body settings-body">
+            <div class="setting-row">
+              <div>
+                <strong>言葉の消滅表示</strong>
+                <p>捕食された概念をニュース上でどう表示するか選びます。</p>
+              </div>
+              <div class="seg-group" id="seg-erasure-style">
+                <button type="button" data-style="redact">黒塗り ██</button>
+                <button type="button" data-style="blank">完全空白</button>
+                <button type="button" data-style="glitch">ノイズ ░▒</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>不在時＆放置中の自律捕食</strong>
+                <p>プレイしていない間も顎刃が小悪魔を食べ、ニュースから言葉が自然に減ります。</p>
+              </div>
+              <label class="toggle-wrap">
+                <input type="checkbox" id="chk-auto-hunt" />
+                <span>有効にする</span>
+              </label>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>自律捕食ペース</strong>
+                <p>次の日常小悪魔を食べるまでの間隔。</p>
+              </div>
+              <div class="seg-group" id="seg-auto-pace">
+                <button type="button" data-pace="calm">静か</button>
+                <button type="button" data-pace="normal">標準</button>
+                <button type="button" data-pace="glutton">暴食</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>バトル画質（演出負荷）</strong>
+                <p>スマホが熱い時は「低」にするとパーティクルや画面揺れを抑えます。</p>
+              </div>
+              <div class="seg-group" id="seg-quality">
+                <button type="button" data-quality="high">高</button>
+                <button type="button" data-quality="low">低</button>
+              </div>
+            </div>
+
+            <div class="setting-row setting-danger">
+              <div>
+                <strong>世界の概念をすべて元に戻す</strong>
+                <p>捕食履歴をリセットして初期のニュース状態へ戻します。</p>
+              </div>
+              <button type="button" class="danger-outline-btn" id="btn-reset-world">すべてリセット</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 不在中の自律捕食レポートモーダル -->
+      <div class="modal-backdrop hidden" id="offline-modal" role="dialog" aria-modal="true" aria-label="不在中の自律捕食レポート">
+        <div class="modal-sheet offline-sheet">
+          <div class="modal-head">
+            <span class="modal-kicker">不在中の自律捕食レポート</span>
+            <button type="button" class="icon-close" id="btn-close-offline" aria-label="閉じる">✕</button>
+          </div>
+          <div class="modal-body" id="offline-body"></div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
