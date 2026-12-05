@@ -16,9 +16,29 @@ interface StaticNewsJson {
 
 const LIVE_FETCH_TIMEOUT_MS = 4500
 
-function sanitizeText(val: unknown, maxLen: number): string {
+function sanitizeSingleLine(val: unknown, maxLen: number): string {
   if (typeof val !== 'string') return ''
-  return val.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLen)
+  return val
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/[ \t\r\n]+/g, ' ')
+    .trim()
+    .slice(0, maxLen)
+}
+
+/**
+ * 本文の段落改行（\n\n）を潰さずに綺麗に保ちつつ、HTMLタグや余分な空白を除去する。
+ */
+function sanitizeBody(val: unknown, maxLen: number): string {
+  if (typeof val !== 'string') return ''
+  const paragraphs = val
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\r\n/g, '\n')
+    .split(/\n+/)
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .filter((line) => line.length > 0)
+  return paragraphs.join('\n\n').slice(0, maxLen)
 }
 
 function sanitizeHttpsUrl(val: unknown): string {
@@ -34,7 +54,7 @@ function sanitizeCategory(val: unknown): NewsArticle['category'] {
     val === 'economy' ||
     val === 'science' ||
     val === 'world' ||
-    val === 'anomaly'
+    val === 'occult'
   ) {
     return val
   }
@@ -42,17 +62,9 @@ function sanitizeCategory(val: unknown): NewsArticle['category'] {
 }
 
 /**
- * 悪魔の「異変記事」を普通のニュース形式に変換して生成する。
+ * 悪魔が裏で引き起こしている事件記事を、普通の報道・怪異記事と完全に同じ形式で生成する。
  */
-export function buildDevilAnomalyArticles(nowMs: number = Date.now()): NewsArticle[] {
-  const bossMap = new Map<string, string>()
-  for (const boss of DEVILS) {
-    if (boss.tier !== 'boss') continue
-    for (const c of boss.counters) {
-      bossMap.set(c.devilId, boss.id)
-    }
-  }
-
+export function buildDevilIncidentArticles(nowMs: number = Date.now()): NewsArticle[] {
   return DEVILS.map((d) => ({
     id: `devil-news-${d.id}`,
     title: d.news.title,
@@ -62,9 +74,8 @@ export function buildDevilAnomalyArticles(nowMs: number = Date.now()): NewsArtic
     source: d.news.source,
     url: '',
     publishedAt: new Date(nowMs - d.news.minutesAgo * 60_000).toISOString(),
-    kind: 'anomaly',
+    kind: 'devil_incident',
     devilId: d.id,
-    hintForBossId: bossMap.get(d.id),
   }))
 }
 
@@ -82,10 +93,6 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs: number): Promise<
   }
 }
 
-/**
- * ブラウザから直接取得できる無料・CORS対応ソース（Wikipedia 日本語 注目記事フィード）。
- * オフラインやネットワーク制限環境では静かに null を返す。
- */
 async function fetchWikipediaLiveArticles(): Promise<NewsArticle[]> {
   const now = new Date()
   const yyyy = now.getUTCFullYear()
@@ -109,17 +116,17 @@ async function fetchWikipediaLiveArticles(): Promise<NewsArticle[]> {
   if (!Array.isArray(rawList)) return []
 
   const items: NewsArticle[] = []
-  for (const a of rawList.slice(0, 4)) {
-    const title = sanitizeText(a?.titles?.normalized || a?.title, 90)
-    const extract = sanitizeText(a?.extract, 240)
-    if (!title || !extract) continue
+  for (const a of rawList.slice(0, 3)) {
+    const title = sanitizeSingleLine(a?.titles?.normalized || a?.title, 80)
+    const extract = sanitizeSingleLine(a?.extract, 240)
+    if (!title || !extract || extract.length < 28) continue
     items.push({
       id: `live-wiki-${encodeURIComponent(title).slice(0, 18)}`,
-      title: `【話題トピック】${title}`,
+      title: `注目キーワード解説：「${title}」に関心集まる`,
       summary: extract,
-      body: `${extract}\n\n（Wikipedia 日本語版・本日の注目記事フィードよりリアルタイム取得）`,
+      body: `${extract}\n\nオンライン百科事典の閲覧ランキングでも上位に入り、関連語句の検索が増えている。`,
       category: 'science',
-      source: 'Wikipedia ライブ',
+      source: 'Wikipedia 注目',
       url: sanitizeHttpsUrl(a?.content_urls?.desktop?.page),
       publishedAt: now.toISOString(),
       kind: 'real',
@@ -129,11 +136,8 @@ async function fetchWikipediaLiveArticles(): Promise<NewsArticle[]> {
 }
 
 /**
- * マルチソース無料ニュースを統合読み込みする：
- * 1. GitHub Actions で定期生成された ./news.json（NHK / Google News / はてブ等）
- * 2. ブラウザ直接取得の無料 API（Wikipedia 日本語、任意）
- * 3. オフライン補完用フォールバック記事
- * 4. 悪魔の異変記事を自然な時系列で混入
+ * 一般ニュース＋スピ系・オカルト系・ムー系・怪異系ニュース＋悪魔の事件記事を
+ * 外見上まったく区別できない自然なタイムラインとして統合する。
  */
 export async function loadAllNews(includeBrowserLive = true): Promise<NewsLoadResult> {
   const nowMs = Date.now()
@@ -142,31 +146,32 @@ export async function loadAllNews(includeBrowserLive = true): Promise<NewsLoadRe
   let fetchedAt = new Date(nowMs).toISOString()
   let liveConnected = false
 
-  // 1. 静的配信 ./news.json
+  // 1. 静的配信 ./news.json（GitHub Actions で定期取得）
   const staticData = await fetchJsonWithTimeout<StaticNewsJson>('./news.json', 3000)
   if (staticData && Array.isArray(staticData.articles)) {
     for (const raw of staticData.articles) {
-      const title = sanitizeText(raw.title, 120)
+      const title = sanitizeSingleLine(raw.title, 110)
       if (!title) continue
-      const summary = sanitizeText(raw.summary, 280) || title
-      const body = sanitizeText(raw.body, 1200) || summary
+      const summary = sanitizeSingleLine(raw.summary, 240) || title
+      const body = sanitizeBody(raw.body, 1400) || summary
       realArticles.push({
-        id: sanitizeText(raw.id, 64) || `json-${realArticles.length}`,
+        id: sanitizeSingleLine(raw.id, 64) || `json-${realArticles.length}`,
         title,
         summary,
         body,
         category: sanitizeCategory(raw.category),
-        source: sanitizeText(raw.source, 40) || '公開ニュース',
+        source: sanitizeSingleLine(raw.source, 32) || '公開ニュース',
         url: sanitizeHttpsUrl(raw.url),
-        publishedAt: typeof raw.publishedAt === 'string' && Number.isFinite(Date.parse(raw.publishedAt))
-          ? raw.publishedAt
-          : fetchedAt,
+        publishedAt:
+          typeof raw.publishedAt === 'string' && Number.isFinite(Date.parse(raw.publishedAt))
+            ? raw.publishedAt
+            : fetchedAt,
         kind: 'real',
       })
     }
     if (Array.isArray(staticData.sources)) {
       for (const s of staticData.sources) {
-        const clean = sanitizeText(s, 40)
+        const clean = sanitizeSingleLine(s, 36)
         if (clean) sources.push(clean)
       }
     }
@@ -181,28 +186,31 @@ export async function loadAllNews(includeBrowserLive = true): Promise<NewsLoadRe
     const wikiItems = await fetchWikipediaLiveArticles()
     if (wikiItems.length > 0) {
       realArticles.unshift(...wikiItems)
-      sources.push('Wikipedia ライブ')
+      sources.push('Wikipedia 注目')
       liveConnected = true
     }
   }
 
-  // 3. 記事数が少なければフォールバック記事で補完
-  if (realArticles.length < 10) {
-    const fallbacks = buildFallbackArticles(nowMs)
-    const existingTitles = new Set(realArticles.map((a) => a.title))
-    for (const fb of fallbacks) {
-      if (!existingTitles.has(fb.title)) {
-        realArticles.push(fb)
-      }
-    }
-    if (sources.length === 0) {
-      sources.push('DAILY PULSE 配信網（内蔵フィード）')
+  // 3. オカルト・一般記事の充実度を保つためフォールバック記事を補完マージ
+  const fallbacks = buildFallbackArticles(nowMs)
+  const existingTitles = new Set(realArticles.map((a) => a.title))
+  const occultRealCount = realArticles.filter((a) => a.category === 'occult').length
+
+  for (const fb of fallbacks) {
+    if (existingTitles.has(fb.title)) continue
+    // 一般記事が少なければ全補完、オカルト記事が少なければオカルト枠を必ず補完
+    if (realArticles.length < 14 || (fb.category === 'occult' && occultRealCount < 4)) {
+      realArticles.push(fb)
+      existingTitles.add(fb.title)
     }
   }
+  if (sources.length === 0) {
+    sources.push('DAILY PULSE 配信網')
+  }
 
-  // 4. 悪魔の異変記事を自然な時系列で混ぜ込む
-  const anomalyArticles = buildDevilAnomalyArticles(nowMs)
-  const merged = [...realArticles, ...anomalyArticles]
+  // 4. 悪魔の事件記事を自然な時系列で混ぜ込む
+  const incidentArticles = buildDevilIncidentArticles(nowMs)
+  const merged = [...realArticles, ...incidentArticles]
   merged.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
 
   return {

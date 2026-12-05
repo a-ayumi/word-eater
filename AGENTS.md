@@ -27,12 +27,13 @@
 - `src/style.css` — リアルなニュースサイト UI（スマホ縦画面最優先・PC 2カラム）＋概念消滅（黒塗り/空白/ノイズ）演出＋バトル UI
 - `src/data/devils.ts` — オリジナル悪魔 18 種（大悪魔 3・弱点関連悪魔 7・日常自律悪魔 8）、消滅ワード辞書、弱点シナジー、異変ニュース記事
 - `src/data/fallbackNews.ts` — オフライン/ローカル開発でも成立する多ジャンルニュース記事データ
-- `src/game/erasure.ts` — 概念消滅エンジン（DOM ノード生成で XSS ゼロ、黒塗り/空白/欠損モード、消滅語数＆語彙崩壊率集計）
-- `src/game/newsService.ts` — 無料ニュース読み込み（`news.json` ＋ ブラウザ直接取得の Wikipedia 日本語 API 等 ＋ 異変記事の自然な混入）
-- `src/game/battle.ts` — 2D Canvas 手動操作アクションバトル（斬撃・ジャスト回避・噛みつき・必殺捕食・事前捕食による敵スキル不発ギミック・画質高/低切替）
-- `src/game/world.ts` — 世界状態管理・セーブ/ロード（範囲検査つき）・不在/放置中の自律捕食シミュレーション・早送り対応 `update(dt)`
-- `src/main.ts` — ニュースサイト描画・バトル連携・概念復元・デバッグ入口 `window.__wordEater`
-- `tools/test/verify.py` — Playwright 自動検証スクリプト（エラー検査・早送り・撮影）
+- `src/game/erasure.ts` — 概念消滅エンジン（既知悪魔＋自由入力で捕食した任意ワード対応、DOM ノード生成で XSS ゼロ、黒塗り/空白/ノイズモード）
+- `src/game/fear.ts` — 恐怖度（FEAR 1〜100）評価・ニュース報道恐怖ブースト・自由入力からの動的悪魔生成・記事内候補ワード抽出
+- `src/game/newsService.ts` — 無料ニュース読み込み（一般報道＋スピ・オカルト・ムー・怪異 RSS の `news.json` ＋ Wikipedia ライブ ＋ 段落改行保持 ＋ 悪魔事件記事のカモフラージュ混入）
+- `src/game/battle.ts` — 2D Canvas 手動操作アクションバトル（斬撃・ジャスト回避・噛みつき・必殺捕食・恐怖度オーラ・事前捕食による敵スキル不発ギミック・画質高/低切替）
+- `src/game/world.ts` — 世界状態管理・セーブ/ロード v2（範囲検査つき）・誤推理/空振り/的中判定・不在/放置中の自律捕食・早送り対応 `update(dt)`
+- `src/main.ts` — ネタバレなしニュースサイト描画・全記事共通の正体推理パネル・自由概念指定ハント・消失図鑑＆復元・デバッグ入口 `window.__wordEater`
+- `tools/test/verify.py` — Playwright 自動検証スクリプト（エラー検査・FEAR比較・誤推理/空振り/的中検証・撮影）
 
 ## ルール
 - **デザインはすべてオリジナル**。実在のゲーム・漫画・キャラ・ロゴ・UI・効果音を再現しない。仕組みの面白さと技法だけ取り入れる
@@ -48,11 +49,12 @@
 - 色・大きさ・速さ・バランス数値は定数にまとめ、調整が 1 行ですむようにする
 
 ## デバッグの入口
-- `window.__wordEater`：`.world` / `.state()` / `.eat(devilId)` / `.restore(devilId)` / `.startBattle(devilId)` / `.step(dt, n)` / `.reset()` / `.setErasureStyle('redact'|'blank'|'glitch')` / `.setQuality('high'|'low')`
+- `window.__wordEater`：`.world` / `.state()` / `.eatWord(word, articleId?)` / `.eat(devilId)` / `.restore(key)` / `.evalFear(word)` / `.startBattle(word, articleId?)` / `.step(dt, n)` / `.reset()` / `.setErasureStyle('redact'|'blank'|'glitch')` / `.setQuality('high'|'low')`
 - `world.update(dt)` を描画なしで回せば自律捕食・経過時間を早送りできる
 
 ## しくみ（機能ごとに 1〜3 行。足したら書く）
-- **マルチソース無料ニュース収集（`scripts/fetch-news.mjs` + `newsService.ts`）**：GitHub Actions（3 時間おき＋push 時）で NHK / Google News / はてブ等の無料 RSS を `public/news.json` に集約し、ブラウザ側でも Wikipedia 日本語 REST API 等の無料 CORS ソースを補完取得する（オフライン時は内蔵ニュースへフォールバック）
-- **概念消滅テキストエンジン（`erasure.ts`）**：喰われた悪魔のワード辞書を最長一致でトークン化し、`innerHTML` を使わず安全に黒塗り・空白欠落・グリッチ DOM へ置換。記事・見出し・日時・トレンド欄から言葉が消え、全体の語彙崩壊率をリアルタイム算出する
-- **ニュース推理→事前捕食→手動アクションバトル（`battle.ts` + `devils.ts`）**：ニュース内の異変記事からボスの弱点概念を読み解き、先に関連悪魔を喰らっておくと、ボス戦中に該当スキルや装甲が「概念欠損」で不発・弱体化する
+- **マルチソース無料ニュース収集（`scripts/fetch-news.mjs` + `newsService.ts`）**：GitHub Actions（3 時間おき＋push 時）で一般報道（NHK / Google News / はてブ）に加え、スピ系・オカルト系・ムー系・怪異系の無料 RSS（Google News 検索 RSS / カラパイア等）を取得・報道文体整形し、`public/news.json` で配信する
+- **ネタバレなし混在＆自己推理討伐（`main.ts` + `world.ts`）**：本物ニュース・本物オカルト記事・悪魔の事件記事を完全に同じ見た目で並べ、全記事共通パネルから「悪魔の仕業」と推理して単語を選択／自由入力して戦う。間違えた単語を食べても紙面からその言葉は消えるが、元凶の悪魔は死なず事件も解決しない
+- **恐怖度（FEAR）システム（`fear.ts` + `battle.ts`）**：人間が強く恐れる概念ほど基礎 FEAR が高く、さらに現在のニュース紙面での報道量・危機文脈ブーストが加算されて HP・攻撃力・装甲・オーラが強化される
+- **概念消滅テキストエンジン（`erasure.ts`）**：喰われた既知悪魔・カスタム単語を最長一致でトークン化し、`innerHTML` を使わず安全に黒塗り・空白欠落・グリッチ DOM へ置換する
 - **不在時＆放置中の自律捕食（`world.ts`）**：操作していない間や再訪問時の経過時間に応じて、顎刃が日常の小悪魔を自動で捕食し、ニュースから自然に言葉が失われていく（ペース設定・復元も可能）

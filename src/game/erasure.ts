@@ -1,5 +1,6 @@
 import { DEVILS, getDevilById } from '../data/devils'
 import type { NewsArticle } from '../data/fallbackNews'
+import { matchKnownDevilByWord, normalizeConceptWord } from './fear'
 
 export type ErasureStyle = 'redact' | 'blank' | 'glitch'
 
@@ -12,8 +13,9 @@ export interface ErasureToken {
 
 export interface ErasureMatcher {
   eatenIds: ReadonlySet<string>
+  customWords: ReadonlySet<string>
   regex: RegExp | null
-  wordToDevilId: Map<string, string>
+  wordToConcept: Map<string, { devilId?: string; concept: string }>
   numberEaten: boolean
 }
 
@@ -22,10 +24,13 @@ function escapeRegExp(s: string): string {
 }
 
 /**
- * 現在喰われている悪魔集合から、最長一致の高速概念消滅マッチャーを構築する。
+ * 捕食済みの既知悪魔＋自由入力で捕食したカスタム概念語から、最長一致マッチャーを構築する。
  */
-export function buildErasureMatcher(eatenIds: ReadonlySet<string>): ErasureMatcher {
-  const wordToDevilId = new Map<string, string>()
+export function buildErasureMatcher(
+  eatenIds: ReadonlySet<string>,
+  customWords: ReadonlySet<string> = new Set(),
+): ErasureMatcher {
+  const wordToConcept = new Map<string, { devilId?: string; concept: string }>()
   const words: string[] = []
 
   for (const devil of DEVILS) {
@@ -33,14 +38,23 @@ export function buildErasureMatcher(eatenIds: ReadonlySet<string>): ErasureMatch
     for (const w of devil.words) {
       if (!w) continue
       const key = w.toLowerCase()
-      if (!wordToDevilId.has(key)) {
-        wordToDevilId.set(key, devil.id)
+      if (!wordToConcept.has(key)) {
+        wordToConcept.set(key, { devilId: devil.id, concept: devil.concept })
         words.push(w)
       }
     }
   }
 
-  // 長い語彙から優先マッチさせる（例：「導火線」が「線」より先に消える）
+  for (const cw of customWords) {
+    const clean = normalizeConceptWord(cw)
+    if (!clean) continue
+    const key = clean.toLowerCase()
+    if (!wordToConcept.has(key)) {
+      wordToConcept.set(key, { devilId: `custom:${clean}`, concept: clean })
+      words.push(clean)
+    }
+  }
+
   words.sort((a, b) => b.length - a.length)
 
   const numberEaten = eatenIds.has('number')
@@ -50,7 +64,7 @@ export function buildErasureMatcher(eatenIds: ReadonlySet<string>): ErasureMatch
   }
 
   const regex = parts.length > 0 ? new RegExp(`(${parts.join('|')})`, 'gi') : null
-  return { eatenIds, regex, wordToDevilId, numberEaten }
+  return { eatenIds, customWords, regex, wordToConcept, numberEaten }
 }
 
 export function tokenizeErasedText(text: string, matcher: ErasureMatcher): ErasureToken[] {
@@ -74,14 +88,15 @@ export function tokenizeErasedText(text: string, matcher: ErasureMatcher): Erasu
       tokens.push({ type: 'text', text: text.slice(lastIndex, start) })
     }
     const lower = matched.toLowerCase()
-    const devilId =
-      matcher.wordToDevilId.get(lower) ?? (matcher.numberEaten ? 'number' : undefined)
-    const devil = devilId ? getDevilById(devilId) : undefined
+    const info = matcher.wordToConcept.get(lower)
+    const devilId = info?.devilId ?? (matcher.numberEaten ? 'number' : undefined)
+    const concept =
+      info?.concept ?? (devilId ? getDevilById(devilId)?.concept : undefined) ?? '概念'
     tokens.push({
       type: 'erased',
       text: matched,
       devilId,
-      concept: devil?.concept ?? '概念',
+      concept,
     })
     lastIndex = start + matched.length
   }
@@ -127,7 +142,7 @@ export function renderErasedInto(
   text: string,
   matcher: ErasureMatcher,
   style: ErasureStyle,
-  highlightDevilId?: string,
+  highlightKey?: string,
 ): number {
   el.textContent = ''
   const tokens = tokenizeErasedText(text, matcher)
@@ -141,7 +156,7 @@ export function renderErasedInto(
     hitCount += 1
     const span = document.createElement('span')
     span.className = `erased-token erased-${style}`
-    if (highlightDevilId && tok.devilId === highlightDevilId) {
+    if (highlightKey && tok.devilId === highlightKey) {
       span.classList.add('erased-fresh')
     }
     span.setAttribute('aria-label', '消滅した概念')
@@ -187,7 +202,6 @@ export function computeWorldErasureStats(
   }
 
   const rawRatio = totalChars > 0 ? (totalErasedChars / totalChars) * 100 : 0
-  // ニュースのキーワード密度に合わせて視覚的に納得感のある 0〜100% 崩壊指標へスケーリング
   const collapsePercent = Math.min(100, Math.round(rawRatio * 5.2 * 10) / 10)
   return {
     totalHits,
@@ -198,11 +212,25 @@ export function computeWorldErasureStats(
   }
 }
 
-/**
- * 特定の悪魔を新たに喰らった時、現在のニュース記事全体から何箇所の言葉が消えるか予測する。
- */
 export function previewDevilImpact(articles: readonly NewsArticle[], devilId: string): number {
   const matcher = buildErasureMatcher(new Set([devilId]))
+  let total = 0
+  for (const a of articles) {
+    total += countErasedInText(`${a.title}\n${a.summary}\n${a.body}`, matcher).hits
+  }
+  return total
+}
+
+/**
+ * 自由入力や候補選択した任意の単語を捕食した時、現在の紙面全体から何箇所消えるかを計算する。
+ */
+export function previewConceptWordImpact(articles: readonly NewsArticle[], rawWord: string): number {
+  const clean = normalizeConceptWord(rawWord)
+  if (!clean) return 0
+  const known = matchKnownDevilByWord(clean)
+  const matcher = known
+    ? buildErasureMatcher(new Set([known.id]))
+    : buildErasureMatcher(new Set(), new Set([clean]))
   let total = 0
   for (const a of articles) {
     total += countErasedInText(`${a.title}\n${a.summary}\n${a.body}`, matcher).hits

@@ -54,6 +54,8 @@ const EAT_HP_THRESHOLD = 0.28
 
 export class BattleEngine {
   readonly devil: DevilSpec
+  readonly fearScore: number
+  readonly fearRankLabel: string
   private readonly eatenIds: ReadonlySet<string>
   private quality: QualityMode
 
@@ -98,11 +100,15 @@ export class BattleEngine {
     eatenIds: ReadonlySet<string>,
     quality: QualityMode,
     onFinish?: (result: BattleResult) => void,
+    fearScore = devil.baseFear,
+    fearRankLabel = '中',
   ) {
     this.devil = devil
     this.eatenIds = eatenIds
     this.quality = quality
     this.onFinish = onFinish
+    this.fearScore = fearScore
+    this.fearRankLabel = fearRankLabel
 
     this.enemyMaxHp = devil.maxHp
     this.enemyHp = devil.maxHp
@@ -700,11 +706,21 @@ export class BattleEngine {
 
     const pCol = this.enemyHurtAnim > 0 ? '#ffffff' : this.devil.colorPrimary
     const sCol = this.devil.colorSecondary
-    const scale = this.devil.tier === 'boss' ? 1.25 : 0.95
+    const fearScale = 0.88 + (this.fearScore / 100) * 0.42
+    const scale = this.devil.tier === 'boss' ? Math.max(1.2, fearScale) : fearScale
 
     ctx.translate(x, y)
     ctx.scale(scale, scale)
     if (isDowned) ctx.rotate(0.45)
+
+    // 恐怖度（FEAR）が高い悪魔ほど禍々しいオーラを纏う
+    if (this.fearScore >= 65 && !isDowned) {
+      const pulse = 0.16 + Math.sin(this.time * 7) * 0.08
+      ctx.fillStyle = this.fearScore >= 85 ? `rgba(220, 38, 38, ${pulse})` : `rgba(249, 115, 22, ${pulse})`
+      ctx.beginPath()
+      ctx.arc(0, 0, 44 + Math.sin(this.time * 5) * 3, 0, Math.PI * 2)
+      ctx.fill()
+    }
 
     // 装甲オーラ（鉄装甲などが残っていれば六角シールド表示）
     if (this.enemyEffectiveArmor >= 0.25) {

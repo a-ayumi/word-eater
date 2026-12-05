@@ -723,64 +723,156 @@ button {
   text-decoration: underline;
 }
 
-/* 悪魔インテル＆出撃ボックス */
-.devil-intel-box {
-  margin-top: 16px;
+/* 全記事共通：悪魔の仕業と推理して出撃するパネル */
+.deduction-box {
+  margin-top: 18px;
   padding: 14px;
   border-radius: 8px;
   background: #171320;
   color: #f8fafc;
-  border: 1px solid #ff4d5a;
+  border: 1px solid #3f2d52;
 }
 
-.devil-intel-head {
+.deduction-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
-.devil-intel-title {
-  font-size: 16px;
+.deduction-title {
+  font-size: 14.5px;
   font-weight: 900;
   color: #fecdd3;
 }
 
-.devil-words-preview {
-  font-size: 12px;
+.deduction-sub {
+  margin: 0 0 10px;
+  font-size: 11.5px;
   color: #cbd5e1;
+  line-height: 1.5;
+}
+
+.word-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   margin-bottom: 10px;
 }
 
-.devil-impact-line {
-  font-size: 12.5px;
-  color: #fde047;
+.word-chip {
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f1f5f9;
+  border-radius: 99px;
+  padding: 4px 10px;
+  font-size: 12px;
   font-weight: 700;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.word-chip:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.word-chip.selected {
+  background: #dc2626;
+  border-color: #fda4af;
+  color: #ffffff;
+}
+
+.word-chip.eaten {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+.deduction-input-row {
+  display: flex;
+  gap: 6px;
   margin-bottom: 10px;
 }
 
-.devil-counter-list {
+.deduction-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #475569;
+  background: #0f0d16;
+  color: #f8fafc;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13.5px;
+}
+
+.deduction-input::placeholder {
+  color: #94a3b8;
+}
+
+.fear-preview-card {
+  padding: 9px 11px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  margin-bottom: 10px;
+  font-size: 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 10px 0 12px;
+  gap: 4px;
 }
 
-.devil-counter-row {
+.fear-preview-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 9px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.06);
-  font-size: 12px;
 }
 
-.devil-counter-row.done {
-  border: 1px solid #f59e0b;
-  background: rgba(245, 158, 11, 0.14);
+.fear-pill {
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.fear-bar-track {
+  height: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.fear-bar-fill {
+  height: 100%;
+  transition: width 0.2s;
+}
+
+.pill-solved {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.result-verdict-badge {
+  padding: 3px 10px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.verdict-hit {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.verdict-wrong {
+  background: #d97706;
+  color: #ffffff;
+}
+
+.verdict-false {
+  background: #475569;
+  color: #f8fafc;
 }
 
 .primary-btn {

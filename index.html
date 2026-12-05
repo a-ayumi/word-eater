@@ -15,7 +15,7 @@
           <div class="header-meta-actions">
             <button type="button" class="chip-btn" id="btn-refresh-news" title="無料ニュースを再取得">更新</button>
             <button type="button" class="chip-btn chip-danger" id="btn-open-codex">
-              概念図鑑 <span id="codex-badge" class="badge-count">0/18</span>
+              消失図鑑 <span id="codex-badge" class="badge-count">0</span>
             </button>
             <button type="button" class="chip-btn" id="btn-open-settings">設定</button>
           </div>
@@ -24,7 +24,7 @@
         <div class="header-brand-row">
           <div class="brand-title-wrap">
             <h1 class="brand-logo" id="brand-logo">DAILY PULSE</h1>
-            <span class="brand-sub" id="brand-sub">国内・国際・経済・科学ニュース</span>
+            <span class="brand-sub" id="brand-sub">国内・国際・経済・科学・不思議ニュース</span>
           </div>
           <div class="collapse-meter" id="collapse-meter" title="捕食によってニュースから失われた言葉の割合">
             <span class="collapse-label">語彙欠損</span>
@@ -38,7 +38,7 @@
           <div class="breaking-text" id="breaking-text">ニュースを読み込み中…</div>
         </div>
 
-        <!-- カテゴリタブ -->
+        <!-- カテゴリタブ（異変ネタバレなし・普通のニュース＋不思議・怪異カテゴリ） -->
         <nav class="category-nav" id="category-nav" aria-label="ニュースカテゴリ">
           <button type="button" class="cat-tab active" data-cat="all">総合</button>
           <button type="button" class="cat-tab" data-cat="top">主要</button>
@@ -46,7 +46,7 @@
           <button type="button" class="cat-tab" data-cat="economy">経済</button>
           <button type="button" class="cat-tab" data-cat="science">科学</button>
           <button type="button" class="cat-tab" data-cat="world">国際</button>
-          <button type="button" class="cat-tab cat-anomaly" data-cat="anomaly">⚠異変</button>
+          <button type="button" class="cat-tab" data-cat="occult">不思議</button>
         </nav>
       </header>
 
@@ -54,10 +54,10 @@
       <section class="hunter-strip" aria-label="概念喰らいステータス">
         <div class="hunter-strip-left">
           <span class="hunter-dot" id="auto-hunt-dot"></span>
-          <span class="hunter-strip-text" id="auto-hunt-status">顎刃・自律巡回中…</span>
+          <span class="hunter-strip-text" id="auto-hunt-status">自律巡回中…</span>
         </div>
         <div class="hunter-strip-right">
-          <button type="button" class="mini-action-btn" id="btn-quick-hunt">大悪魔一覧</button>
+          <button type="button" class="mini-action-btn" id="btn-free-hunt">概念を指定して狩る</button>
         </div>
       </section>
 
@@ -69,15 +69,15 @@
           <div class="article-list" id="article-list"></div>
         </section>
 
-        <aside class="news-sidebar" aria-label="トレンドと異変ボード">
+        <aside class="news-sidebar" aria-label="トレンドと未解決気配">
           <section class="side-card">
-            <h2 class="side-title" id="side-trend-title">急上昇トレンドワード</h2>
+            <h2 class="side-title">急上昇トレンドワード</h2>
             <div class="trend-list" id="trend-list"></div>
           </section>
 
           <section class="side-card side-card-alert">
-            <h2 class="side-title">大悪魔 警戒ファイル</h2>
-            <p class="side-hint">記事から弱点概念の悪魔を見つけて先に喰らうと、大悪魔の技や装甲が世界から消えます。</p>
+            <h2 class="side-title">未解決の異常気配</h2>
+            <p class="side-hint">記事を読み、本物のニュースやオカルト記事に紛れた悪魔の正体を推理してください。間違えた単語を食べても、その言葉は消えますが元凶は死にません。</p>
             <div class="boss-board" id="boss-board"></div>
           </section>
 
@@ -91,7 +91,7 @@
       <!-- トースト通知 -->
       <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-      <!-- 記事詳細モーダル -->
+      <!-- 記事詳細モーダル（全記事共通の正体推理・出撃パネル付き） -->
       <div class="modal-backdrop hidden" id="article-modal" role="dialog" aria-modal="true" aria-labelledby="modal-article-title">
         <div class="modal-sheet article-sheet">
           <div class="modal-head">
@@ -105,9 +105,20 @@
             <div class="detail-external-wrap hidden" id="modal-article-link-wrap">
               <a id="modal-article-link" target="_blank" rel="noopener noreferrer">元記事を開く ↗</a>
             </div>
-            <!-- 異変記事のみ：悪魔情報＆出撃パネル -->
-            <div class="devil-intel-box hidden" id="modal-devil-box"></div>
+            <!-- すべての記事に共通表示：悪魔の仕業と推理して出撃するパネル -->
+            <div class="deduction-box" id="modal-deduction-box"></div>
           </div>
+        </div>
+      </div>
+
+      <!-- 自由概念指定モーダル（記事を介さず任意の言葉の悪魔を狩る） -->
+      <div class="modal-backdrop hidden" id="free-hunt-modal" role="dialog" aria-modal="true" aria-label="概念を指定して狩る">
+        <div class="modal-sheet">
+          <div class="modal-head">
+            <span class="modal-kicker">自由指定ハント — 任意の概念の悪魔を引きずり出す</span>
+            <button type="button" class="icon-close" id="btn-close-free-hunt" aria-label="閉じる">✕</button>
+          </div>
+          <div class="modal-body" id="free-hunt-body"></div>
         </div>
       </div>
 
@@ -116,8 +127,8 @@
         <div class="battle-shell">
           <div class="battle-topbar">
             <div>
-              <div class="battle-kicker">CONCEPT HUNT // MANUAL BATTLE</div>
-              <h2 class="battle-title" id="battle-devil-name">爆弾の悪魔</h2>
+              <div class="battle-kicker" id="battle-kicker">CONCEPT HUNT // FEAR --</div>
+              <h2 class="battle-title" id="battle-devil-name">悪魔</h2>
             </div>
             <button type="button" class="battle-retreat-btn" id="btn-battle-retreat">撤退</button>
           </div>
@@ -163,6 +174,7 @@
 
           <!-- バトル結果オーバーレイ -->
           <div class="battle-result-card hidden" id="battle-result-card">
+            <div class="result-verdict-badge hidden" id="battle-result-badge"></div>
             <h3 id="battle-result-title"></h3>
             <p id="battle-result-desc"></p>
             <div class="battle-result-actions">
@@ -173,11 +185,11 @@
         </div>
       </div>
 
-      <!-- 概念図鑑（捕食済み・未発見・復元）モーダル -->
-      <div class="modal-backdrop hidden" id="codex-modal" role="dialog" aria-modal="true" aria-label="概念図鑑">
+      <!-- 消失図鑑モーダル（捕食済みの概念一覧＆復元。未捕食の正体は伏せる） -->
+      <div class="modal-backdrop hidden" id="codex-modal" role="dialog" aria-modal="true" aria-label="消失図鑑">
         <div class="modal-sheet codex-sheet">
           <div class="modal-head">
-            <span class="modal-kicker">概念図鑑 — 喰われた言葉はニュースから消える</span>
+            <span class="modal-kicker">消失図鑑 — 喰われた言葉と復元</span>
             <button type="button" class="icon-close" id="btn-close-codex" aria-label="閉じる">✕</button>
           </div>
           <div class="modal-body" id="codex-body"></div>
@@ -207,7 +219,7 @@
             <div class="setting-row">
               <div>
                 <strong>不在時＆放置中の自律捕食</strong>
-                <p>プレイしていない間も顎刃が小悪魔を食べ、ニュースから言葉が自然に減ります。</p>
+                <p>プレイしていない間も顎刃が日常の小悪魔を食べ、ニュースから言葉が自然に減ります。</p>
               </div>
               <label class="toggle-wrap">
                 <input type="checkbox" id="chk-auto-hunt" />
