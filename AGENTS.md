@@ -26,14 +26,17 @@
 - `index.html` — 普通のニュースサイト風レイアウト＋バトル画面モーダル＋概念欠損図鑑ドロワー
 - `src/style.css` — リアルなニュースサイト UI（スマホ縦画面最優先・PC 2カラム）＋概念消滅（黒塗り/空白/ノイズ）演出＋バトル UI
 - `src/data/devils.ts` — オリジナル悪魔 18 種（大悪魔 3・弱点関連悪魔 7・日常自律悪魔 8）、消滅ワード辞書、弱点シナジー、異変ニュース記事
-- `src/data/fallbackNews.ts` — オフライン/ローカル開発でも成立する多ジャンルニュース記事データ
-- `src/game/erasure.ts` — 概念消滅エンジン（既知悪魔＋自由入力で捕食した任意ワード対応、DOM ノード生成で XSS ゼロ、黒塗り/空白/ノイズモード）
-- `src/game/fear.ts` — 恐怖度（FEAR 1〜100）評価・ニュース報道恐怖ブースト・自由入力からの動的悪魔生成・記事内候補ワード抽出
-- `src/game/newsService.ts` — 無料ニュース読み込み（一般報道＋スピ・オカルト・ムー・怪異 RSS の `news.json` ＋ Wikipedia ライブ ＋ 段落改行保持 ＋ 悪魔事件記事のカモフラージュ混入）
-- `src/game/battle.ts` — 2D Canvas 手動操作アクションバトル（斬撃・ジャスト回避・噛みつき・必殺捕食・恐怖度オーラ・事前捕食による敵スキル不発ギミック・画質高/低切替）
-- `src/game/world.ts` — 世界状態管理・セーブ/ロード v2（範囲検査つき）・誤推理/空振り/的中判定・不在/放置中の自律捕食・早送り対応 `update(dt)`
-- `src/main.ts` — ネタバレなしニュースサイト描画・全記事共通の正体推理パネル・自由概念指定ハント・消失図鑑＆復元・デバッグ入口 `window.__wordEater`
-- `tools/test/verify.py` — Playwright 自動検証スクリプト（エラー検査・FEAR比較・誤推理/空振り/的中検証・撮影）
+- `src/data/fallbackNews.ts` — オフライン/ローカル開発でも成立する多ジャンル＋本物スピ・オカルト記事データ
+- `src/data/rippleGraph.ts` — コア 18 概念の波及グラフ（連鎖消失語・辻褄合わせ言い換え・恐怖度 FEAR 玉突きデルタ・UI/バトル侵食・世界改変号外）
+- `src/data/comments.ts` — 記事下「読者コメント欄」（本物報道・オカルト・悪魔ヒント・改変世界の違和感コメント）
+- `src/game/erasure.ts` — 1 パス最長一致の概念消滅＋辻褄合わせ言い換え＋無言化エンジン（DOM ノード生成で XSS ゼロ）
+- `src/game/wikiRipple.ts` — 未知の自由入力語に対する Wikipedia 日本語 API リアルタイム連鎖波及＆記事内共起語フォールバック
+- `src/game/fear.ts` — 恐怖度（FEAR 1〜100）評価・報道ブースト・波及デルタ連動・動的悪魔生成・候補ワード抽出
+- `src/game/newsService.ts` — 無料ニュース読み込み（一般報道＋気象庁防災 Atom＋テック＋スピ・オカルト・ムー・怪異 RSS のキャッシュ回避取得＋世界改変号外生成）
+- `src/game/battle.ts` — 2D Canvas 手動アクションバトル（斬撃・ジャスト回避・噛みつき・捕食・恐怖度オーラ・戦場メタ副作用：鉄消失で斬撃↓/数字消失で???/レンズ消失で白黒/時間消失で揺らぎ）
+- `src/game/world.ts` — 世界状態管理・セーブ/ロード v3（型・範囲・件数検査つき）・誤推理/空振り/的中判定・不在/放置中の自律捕食・早送り対応 `update(dt)`
+- `src/main.ts` — ネタバレなしニュースサイト描画・記事コメント・正体推理パネル・波及レポート・UI メタ侵食・消失図鑑＆復元・デバッグ入口 `window.__wordEater`
+- `tools/test/verify.py` — Playwright 自動検証スクリプト（エラー検査・コメント・波及・FEAR玉突き・メタ侵食・Wikipedia連鎖・撮影）
 
 ## ルール
 - **デザインはすべてオリジナル**。実在のゲーム・漫画・キャラ・ロゴ・UI・効果音を再現しない。仕組みの面白さと技法だけ取り入れる
@@ -49,12 +52,12 @@
 - 色・大きさ・速さ・バランス数値は定数にまとめ、調整が 1 行ですむようにする
 
 ## デバッグの入口
-- `window.__wordEater`：`.world` / `.state()` / `.eatWord(word, articleId?)` / `.eat(devilId)` / `.restore(key)` / `.evalFear(word)` / `.startBattle(word, articleId?)` / `.step(dt, n)` / `.reset()` / `.setErasureStyle('redact'|'blank'|'glitch')` / `.setQuality('high'|'low')`
+- `window.__wordEater`：`.world` / `.state()` / `.getRippleState()` / `.triggerWikiRipple(word)` / `.eatWord(word, articleId?)` / `.eat(devilId)` / `.restore(key)` / `.evalFear(word)` / `.startBattle(word, articleId?)` / `.step(dt, n)` / `.reset()` / `.setErasureStyle('redact'|'blank'|'glitch')` / `.setQuality('high'|'low')`
 - `world.update(dt)` を描画なしで回せば自律捕食・経過時間を早送りできる
 
 ## しくみ（機能ごとに 1〜3 行。足したら書く）
-- **マルチソース無料ニュース収集（`scripts/fetch-news.mjs` + `newsService.ts`）**：GitHub Actions（3 時間おき＋push 時）で一般報道（NHK / Google News / はてブ）に加え、スピ系・オカルト系・ムー系・怪異系の無料 RSS（Google News 検索 RSS / カラパイア等）を取得・報道文体整形し、`public/news.json` で配信する
-- **ネタバレなし混在＆自己推理討伐（`main.ts` + `world.ts`）**：本物ニュース・本物オカルト記事・悪魔の事件記事を完全に同じ見た目で並べ、全記事共通パネルから「悪魔の仕業」と推理して単語を選択／自由入力して戦う。間違えた単語を食べても紙面からその言葉は消えるが、元凶の悪魔は死なず事件も解決しない
-- **恐怖度（FEAR）システム（`fear.ts` + `battle.ts`）**：人間が強く恐れる概念ほど基礎 FEAR が高く、さらに現在のニュース紙面での報道量・危機文脈ブーストが加算されて HP・攻撃力・装甲・オーラが強化される
-- **概念消滅テキストエンジン（`erasure.ts`）**：喰われた既知悪魔・カスタム単語を最長一致でトークン化し、`innerHTML` を使わず安全に黒塗り・空白欠落・グリッチ DOM へ置換する
+- **マルチソース無料ニュース収集（`scripts/fetch-news.mjs` + `newsService.ts`）**：GitHub Actions（1 時間おき＋push 時）で一般報道（NHK / Google News / 気象庁防災 Atom / GIGAZINE / ITmedia / はてブ / Wikipedia）に加え、スピ・オカルト・ムー・怪異 RSS を取得・複数段落整形し、`public/news.json` で配信する
+- **4 レイヤー概念波及エンジン（`rippleGraph.ts` + `erasure.ts` + `wikiRipple.ts`）**：捕食した概念に応じて ①連鎖語消失（自由入力語は Wikipedia 日本語 API＋共起語でリアルタイム連鎖）、②1 パス辻褄合わせ言い換え（例：`スマホ`→`黒いガラス板`）、③UI・バトルへのメタ侵食（印刷新聞退化・数値消失・斬撃弱体化等）、④世界改変号外記事＆恐怖度玉突き変動が発動する
+- **ネタバレなし混在＆自己推理討伐（`main.ts` + `world.ts` + `comments.ts`）**：本物ニュース・本物オカルト記事・悪魔の事件記事を完全に同じ見た目で並べ、読者コメント欄も含めて推理する。間違えた単語を食べても紙面と連鎖語は消えるが、元凶の悪魔は死なず事件も解決しない
+- **恐怖度（FEAR）システム（`fear.ts` + `battle.ts`）**：人間が強く恐れる概念ほど基礎 FEAR が高く、報道ブーストと他の概念消失による玉突きデルタ（例：雨消失→火薬上昇、電気消失→闇上昇）が加算されて強さとオーラが変動する
 - **不在時＆放置中の自律捕食（`world.ts`）**：操作していない間や再訪問時の経過時間に応じて、顎刃が日常の小悪魔を自動で捕食し、ニュースから自然に言葉が失われていく（ペース設定・復元も可能）

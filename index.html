@@ -105,6 +105,8 @@
             <div class="detail-external-wrap hidden" id="modal-article-link-wrap">
               <a id="modal-article-link" target="_blank" rel="noopener noreferrer">元記事を開く ↗</a>
             </div>
+            <!-- 読者コメント欄（概念消失や無言化の波及を受ける） -->
+            <section class="comments-section" id="modal-comments-section" aria-label="読者コメント"></section>
             <!-- すべての記事に共通表示：悪魔の仕業と推理して出撃するパネル -->
             <div class="deduction-box" id="modal-deduction-box"></div>
           </div>
@@ -177,6 +179,7 @@
             <div class="result-verdict-badge hidden" id="battle-result-badge"></div>
             <h3 id="battle-result-title"></h3>
             <p id="battle-result-desc"></p>
+            <div class="ripple-report hidden" id="battle-ripple-report"></div>
             <div class="battle-result-actions">
               <button type="button" class="primary-btn" id="btn-battle-back-news">ニュース紙面へ戻る</button>
               <button type="button" class="secondary-btn hidden" id="btn-battle-retry">再挑戦</button>
@@ -214,6 +217,28 @@
                 <button type="button" data-style="blank">完全空白</button>
                 <button type="button" data-style="glitch">ノイズ ░▒</button>
               </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>辻褄合わせ言い換え（世界改変）</strong>
+                <p>概念が消えた結果「スマホ → 用途不明の黒いガラス板」のように周囲の文章も不自然に書き換わります。</p>
+              </div>
+              <label class="toggle-wrap">
+                <input type="checkbox" id="chk-paradox-rewrite" />
+                <span>有効にする</span>
+              </label>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>サイトUI・戦闘へのメタ侵食</strong>
+                <p>電気・数字・時間・鉄などを消すと紙面デザインやバトルの数字・刃の威力にも副作用が波及します。</p>
+              </div>
+              <label class="toggle-wrap">
+                <input type="checkbox" id="chk-meta-erosion" />
+                <span>有効にする</span>
+              </label>
             </div>
 
             <div class="setting-row">

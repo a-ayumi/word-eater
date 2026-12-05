@@ -1,5 +1,6 @@
 import { DEVILS } from '../data/devils'
 import { buildFallbackArticles, type NewsArticle } from '../data/fallbackNews'
+import { collectActiveRippleState } from '../data/rippleGraph'
 
 export interface NewsLoadResult {
   articles: NewsArticle[]
@@ -79,11 +80,33 @@ export function buildDevilIncidentArticles(nowMs: number = Date.now()): NewsArti
   }))
 }
 
+/**
+ * 捕食によって改変された世界情勢を伝える「世界改変号外記事」を生成する。
+ */
+export function buildWorldHeadlineArticles(
+  eatenDevilIds: ReadonlySet<string>,
+  nowMs: number = Date.now(),
+): NewsArticle[] {
+  if (eatenDevilIds.size === 0) return []
+  const ripple = collectActiveRippleState(eatenDevilIds)
+  return ripple.worldHeadlines.map((entry, idx) => ({
+    id: entry.template.id,
+    title: entry.template.title,
+    summary: entry.template.summary,
+    body: entry.template.body,
+    category: entry.template.category,
+    source: entry.template.source,
+    url: '',
+    publishedAt: new Date(nowMs - (idx + 1) * 60_000).toISOString(),
+    kind: 'world_ripple',
+  }))
+}
+
 async function fetchJsonWithTimeout<T>(url: string, timeoutMs: number): Promise<T | null> {
   const ctrl = new AbortController()
   const timer = window.setTimeout(() => ctrl.abort(), timeoutMs)
   try {
-    const res = await fetch(url, { signal: ctrl.signal })
+    const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store' })
     if (!res.ok) return null
     return (await res.json()) as T
   } catch {
@@ -146,8 +169,8 @@ export async function loadAllNews(includeBrowserLive = true): Promise<NewsLoadRe
   let fetchedAt = new Date(nowMs).toISOString()
   let liveConnected = false
 
-  // 1. 静的配信 ./news.json（GitHub Actions で定期取得）
-  const staticData = await fetchJsonWithTimeout<StaticNewsJson>('./news.json', 3000)
+  // 1. 静的配信 ./news.json（GitHub Actions で 1 時間おき定期取得・キャッシュ回避）
+  const staticData = await fetchJsonWithTimeout<StaticNewsJson>(`./news.json?t=${nowMs}`, 3000)
   if (staticData && Array.isArray(staticData.articles)) {
     for (const raw of staticData.articles) {
       const title = sanitizeSingleLine(raw.title, 110)
@@ -198,7 +221,6 @@ export async function loadAllNews(includeBrowserLive = true): Promise<NewsLoadRe
 
   for (const fb of fallbacks) {
     if (existingTitles.has(fb.title)) continue
-    // 一般記事が少なければ全補完、オカルト記事が少なければオカルト枠を必ず補完
     if (realArticles.length < 14 || (fb.category === 'occult' && occultRealCount < 4)) {
       realArticles.push(fb)
       existingTitles.add(fb.title)

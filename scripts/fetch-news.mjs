@@ -1,24 +1,28 @@
 #!/usr/bin/env node
 /**
- * 無料の公開ニュースソース（一般報道＋スピ系・オカルト系・ムー系・怪異系 RSS / Wikipedia REST API）
- * から最新記事を取得し、報道文体を整えて public/news.json を更新するゼロ依存スクリプト。
+ * 無料の公開ニュースソース（NHK / 気象庁防災情報 / Google News / GIGAZINE / ITmedia /
+ * スピ・オカルト・ムー・怪異 RSS / カラパイア / Wikipedia REST API）から最新記事を取得し、
+ * 複数段落の自然な報道文体に整えて public/news.json を更新するゼロ依存スクリプト。
  */
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
 const OUT_PATH = path.resolve('public/news.json')
-const FETCH_TIMEOUT_MS = 9000
+const FETCH_TIMEOUT_MS = 9500
 const MAX_ITEMS_PER_SOURCE = 6
-const MAX_TOTAL_ITEMS = 42
+const MAX_TOTAL_ITEMS = 48
 
 const RSS_SOURCES = [
-  // 一般ニュース
+  // 一般ニュース＋長文公式気象概況＋テック・読み物メディア
   { name: 'NHK 主要', category: 'top', kind: 'nhk', url: 'https://www3.nhk.or.jp/rss/news/cat0.xml' },
   { name: 'NHK 社会', category: 'society', kind: 'nhk', url: 'https://www3.nhk.or.jp/rss/news/cat1.xml' },
   { name: 'NHK 経済', category: 'economy', kind: 'nhk', url: 'https://www3.nhk.or.jp/rss/news/cat5.xml' },
   { name: 'NHK 科学', category: 'science', kind: 'nhk', url: 'https://www3.nhk.or.jp/rss/news/cat3.xml' },
   { name: 'NHK 国際', category: 'world', kind: 'nhk', url: 'https://www3.nhk.or.jp/rss/news/cat6.xml' },
+  { name: '気象庁 防災情報', category: 'society', kind: 'jma', url: 'https://www.data.jma.go.jp/developer/xml/feed/regular.xml' },
   { name: 'Google News', category: 'top', kind: 'gnews', url: 'https://news.google.com/rss?hl=ja&gl=JP&ceid=JP:ja' },
+  { name: 'GIGAZINE', category: 'science', kind: 'blog', url: 'https://gigazine.net/news/rss_2.0/' },
+  { name: 'ITmedia NEWS', category: 'science', kind: 'blog', url: 'https://rss.itmedia.co.jp/rss/2.0/news_bursts.xml' },
 
   // スピ系・オカルト系・ムー系・怪異系（無料公開フィード）
   {
@@ -65,16 +69,24 @@ function decodeEntities(str) {
     })
 }
 
-function stripHtml(str) {
-  // 2重エスケープされたHTMLエンティティにも対応
+function stripHtmlKeepParagraphs(str) {
   const decoded = decodeEntities(decodeEntities(str))
   return decoded
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<\/(p|div|br|li|h[1-6])>/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<[^>]*>/g, ' ')
-    .replace(/[ \t\r\n]+/g, ' ')
-    .replace(/\u3000+/g, ' ')
-    .trim()
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/続きを読む.*$/gm, '')
+    .split(/\n+/)
+    .map((line) => line.replace(/[ \t\r]+/g, ' ').replace(/\u3000+/g, ' ').trim())
+    .filter((line) => line.length > 0)
+    .join('\n\n')
+}
+
+function stripHtmlSingleLine(str) {
+  return stripHtmlKeepParagraphs(str).replace(/\n+/g, ' ').trim()
 }
 
 function safeHttpsUrl(url) {
@@ -101,18 +113,43 @@ function ensureSentenceEnd(text) {
   return `${t}。`
 }
 
+function formatParagraphs(rawText, maxChars) {
+  const clipped = rawText.slice(0, maxChars)
+  const existing = clipped
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0)
+
+  if (existing.length >= 2) {
+    return existing.map(ensureSentenceEnd).join('\n\n')
+  }
+
+  // 1段落が長い場合は句点「。」で自然な2段落に区切る
+  const single = existing[0] || ''
+  if (single.length < 130) return ensureSentenceEnd(single)
+  const mid = Math.floor(single.length * 0.52)
+  const splitIdx = single.indexOf('。', mid - 35)
+  if (splitIdx > 40 && splitIdx < single.length - 30) {
+    const p1 = single.slice(0, splitIdx + 1).trim()
+    const p2 = single.slice(splitIdx + 1).trim()
+    return `${p1}\n\n${ensureSentenceEnd(p2)}`
+  }
+  return ensureSentenceEnd(single)
+}
+
 function parseFeedItems(xml, source) {
   const items = []
   const rssBlocks = xml.match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi) || []
-  const atomBlocks = rssBlocks.length === 0 ? xml.match(/<entry(?:\s[^>]*)?>[\s\S]*?<\/entry>/gi) || [] : []
+  const atomBlocks =
+    rssBlocks.length === 0 ? xml.match(/<entry(?:\s[^>]*)?>[\s\S]*?<\/entry>/gi) || [] : []
   const blocks = rssBlocks.length > 0 ? rssBlocks : atomBlocks
+  const maxForThisSource = source.kind === 'jma' ? 4 : MAX_ITEMS_PER_SOURCE
 
-  for (const block of blocks.slice(0, MAX_ITEMS_PER_SOURCE)) {
-    let rawTitle = stripHtml(extractTag(block, 'title'))
+  for (const block of blocks.slice(0, maxForThisSource)) {
+    let rawTitle = stripHtmlSingleLine(extractTag(block, 'title'))
     if (!rawTitle) continue
 
     let publisher = source.name
-    // Google News の "見出し - 配信元" 形式を綺麗に分離
     if (source.kind === 'gnews') {
       const idx = rawTitle.lastIndexOf(' - ')
       if (idx > 8 && rawTitle.length - idx < 32) {
@@ -120,48 +157,61 @@ function parseFeedItems(xml, source) {
         rawTitle = rawTitle.slice(0, idx).trim()
         if (extractedPub) publisher = extractedPub
       }
-      const sourceTag = stripHtml(extractTag(block, 'source'))
+      const sourceTag = stripHtmlSingleLine(extractTag(block, 'source'))
       if (sourceTag) publisher = sourceTag
     }
 
-    const title = rawTitle.slice(0, 100)
-    const rawDesc = extractTag(block, 'description') || extractTag(block, 'summary') || extractTag(block, 'content:encoded')
-    let cleanDesc = stripHtml(rawDesc)
+    const title = rawTitle.slice(0, 105)
+    const rawDesc =
+      extractTag(block, 'content:encoded') ||
+      extractTag(block, 'content') ||
+      extractTag(block, 'description') ||
+      extractTag(block, 'summary')
+    let cleanBodyRaw = stripHtmlKeepParagraphs(rawDesc)
 
-    // Google News の description は HTMLリンク羅列やタイトル丸写しが多いため崩れを防ぐ
     if (source.kind === 'gnews') {
       const normalizedTitle = title.replace(/\s+/g, '')
-      const normalizedDesc = cleanDesc.replace(/\s+/g, '')
-      if (!cleanDesc || normalizedDesc.startsWith(normalizedTitle.slice(0, 18)) || cleanDesc.includes(publisher)) {
-        cleanDesc = ''
+      const normalizedDesc = cleanBodyRaw.replace(/\s+/g, '')
+      if (
+        !cleanBodyRaw ||
+        normalizedDesc.startsWith(normalizedTitle.slice(0, 18)) ||
+        cleanBodyRaw.includes(publisher)
+      ) {
+        cleanBodyRaw = ''
       }
     }
 
-    // はてブ等の末尾「続きを読む」や余計なURL文字列を除去
-    cleanDesc = cleanDesc
-      .replace(/https?:\/\/\S+/g, '')
-      .replace(/続きを読む.*$/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-
-    const link = safeHttpsUrl(stripHtml(extractTag(block, 'link')) || extractAtomLink(block))
-    const pubDateRaw = stripHtml(
-      extractTag(block, 'pubDate') || extractTag(block, 'dc:date') || extractTag(block, 'updated') || extractTag(block, 'published'),
+    const link = safeHttpsUrl(stripHtmlSingleLine(extractTag(block, 'link')) || extractAtomLink(block))
+    const pubDateRaw = stripHtmlSingleLine(
+      extractTag(block, 'pubDate') ||
+        extractTag(block, 'dc:date') ||
+        extractTag(block, 'updated') ||
+        extractTag(block, 'published'),
     )
     const parsedTime = Date.parse(pubDateRaw)
-    const publishedAt = Number.isFinite(parsedTime) ? new Date(parsedTime).toISOString() : new Date().toISOString()
+    const publishedAt = Number.isFinite(parsedTime)
+      ? new Date(parsedTime).toISOString()
+      : new Date().toISOString()
 
-    const summary = cleanDesc
-      ? ensureSentenceEnd(cleanDesc.slice(0, 180))
+    const singleLineSummary = cleanBodyRaw.replace(/\n+/g, ' ').trim()
+    const summary = singleLineSummary
+      ? ensureSentenceEnd(singleLineSummary.slice(0, 210))
       : `${publisher}が報じた最新トピック。詳しい経緯や関係者の見解は元記事で確認できる。`
 
-    const body = cleanDesc
-      ? `${ensureSentenceEnd(cleanDesc.slice(0, 420))}\n\n本件について、${publisher}の続報および関連する見解が注目を集めている。`
-      : `${ensureSentenceEnd(title)}\n\n${publisher}より配信された最新記事。背景や詳しい経緯は元記事を参照されたい。`
+    let body = ''
+    if (cleanBodyRaw) {
+      const formatted = formatParagraphs(cleanBodyRaw, 540)
+      body =
+        source.kind === 'jma'
+          ? `${formatted}\n\n気象庁発表の公式気象・防災概況フィードより抜粋。今後の気象変化や警報・注意報の発表状況に留意されたい。`
+          : `${formatted}\n\n${publisher}の公開フィードより要点を抜粋した。本件の背景や詳しい全文は下の元記事リンクから確認できる。`
+    } else {
+      body = `${ensureSentenceEnd(title)}\n\n${publisher}より配信された最新記事。詳しい背景や関係者の見解については、下記の元記事ページを参照されたい。`
+    }
 
     items.push({
       id: `rss-${source.category}-${Buffer.from(title).toString('base64url').slice(0, 14)}`,
-      title,
+      title: source.kind === 'jma' ? `【気象庁】${title}` : title,
       summary,
       body,
       category: source.category,
@@ -181,8 +231,9 @@ async function fetchWithTimeout(url) {
     const res = await fetch(url, {
       signal: ctrl.signal,
       headers: {
-        'User-Agent': 'WordEaterNewsBot/0.2 (+https://github.com/a-ayumi/word-eater)',
-        Accept: 'application/rss+xml, application/xml, text/xml, application/json;q=0.9, */*;q=0.8',
+        'User-Agent': 'WordEaterNewsBot/0.3 (+https://github.com/a-ayumi/word-eater)',
+        Accept:
+          'application/rss+xml, application/atom+xml, application/xml, text/xml, application/json;q=0.9, */*;q=0.8',
       },
     })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -202,15 +253,15 @@ async function fetchWikipediaFeatured() {
   const json = JSON.parse(text)
   const articles = json?.mostread?.articles || []
   const items = []
-  for (const a of articles.slice(0, 4)) {
-    const title = stripHtml(a?.titles?.normalized || a?.title || '').slice(0, 80)
-    const extract = stripHtml(a?.extract || '').slice(0, 260)
+  for (const a of articles.slice(0, 5)) {
+    const title = stripHtmlSingleLine(a?.titles?.normalized || a?.title || '').slice(0, 80)
+    const extract = stripHtmlSingleLine(a?.extract || '').slice(0, 380)
     if (!title || !extract || extract.length < 30) continue
     items.push({
       id: `wiki-${Buffer.from(title).toString('base64url').slice(0, 14)}`,
       title: `注目キーワード解説：「${title}」に関心集まる`,
-      summary: ensureSentenceEnd(extract.slice(0, 160)),
-      body: `${ensureSentenceEnd(extract)}\n\nオンライン百科事典の閲覧ランキングでも上位に入り、関連語句の検索が増えている。`,
+      summary: ensureSentenceEnd(extract.slice(0, 180)),
+      body: `${formatParagraphs(extract, 380)}\n\nオンライン百科事典の閲覧ランキングでも上位に入り、関連語句の検索が増えている。`,
       category: 'science',
       source: 'Wikipedia 注目',
       url: safeHttpsUrl(a?.content_urls?.desktop?.page || ''),
@@ -243,7 +294,6 @@ async function main() {
     if (r.status === 'fulfilled') collected.push(...r.value)
   }
 
-  // タイトル重複を除去し、一般ニュースとオカルト・不思議ニュースのバランスを保って出力
   const seen = new Set()
   const unique = []
   for (const item of collected) {
@@ -253,14 +303,18 @@ async function main() {
   }
   unique.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
 
-  const occultItems = unique.filter((i) => i.category === 'occult').slice(0, 14)
-  const generalItems = unique.filter((i) => i.category !== 'occult').slice(0, MAX_TOTAL_ITEMS - occultItems.length)
+  const occultItems = unique.filter((i) => i.category === 'occult').slice(0, 16)
+  const generalItems = unique
+    .filter((i) => i.category !== 'occult')
+    .slice(0, MAX_TOTAL_ITEMS - occultItems.length)
   const finalItems = [...generalItems, ...occultItems].sort(
     (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt),
   )
 
   if (finalItems.length === 0) {
-    console.warn('[fetch-news] ネットワークから記事を取得できませんでした。既存の public/news.json を維持します。')
+    console.warn(
+      '[fetch-news] ネットワークから記事を取得できませんでした。既存の public/news.json を維持します。',
+    )
     return
   }
 

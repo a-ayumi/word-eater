@@ -1,4 +1,9 @@
 import type { DevilSkill, DevilSpec } from '../data/devils'
+import {
+  BATTLE_EFFECT_LABELS,
+  collectActiveRippleState,
+  type BattleRippleEffect,
+} from '../data/rippleGraph'
 import type { QualityMode } from './world'
 
 export type BattleResult = 'ongoing' | 'eaten' | 'defeated' | 'retreated'
@@ -18,6 +23,10 @@ export interface BattleSnapshot {
   result: BattleResult
   enemyIntentText: string
   enemyStunned: boolean
+  hideNumbers: boolean
+  unstableClock: boolean
+  monochromeArena: boolean
+  steelWeakened: boolean
 }
 
 interface FloatingPopup {
@@ -56,6 +65,7 @@ export class BattleEngine {
   readonly devil: DevilSpec
   readonly fearScore: number
   readonly fearRankLabel: string
+  readonly activeBattleEffects: ReadonlySet<BattleRippleEffect>
   private readonly eatenIds: ReadonlySet<string>
   private quality: QualityMode
 
@@ -102,6 +112,7 @@ export class BattleEngine {
     onFinish?: (result: BattleResult) => void,
     fearScore = devil.baseFear,
     fearRankLabel = '中',
+    metaErosionEnabled = true,
   ) {
     this.devil = devil
     this.eatenIds = eatenIds
@@ -109,6 +120,11 @@ export class BattleEngine {
     this.onFinish = onFinish
     this.fearScore = fearScore
     this.fearRankLabel = fearRankLabel
+
+    const ripple = collectActiveRippleState(eatenIds)
+    this.activeBattleEffects = metaErosionEnabled
+      ? ripple.battleEffects
+      : new Set<BattleRippleEffect>()
 
     this.enemyMaxHp = devil.maxHp
     this.enemyHp = devil.maxHp
@@ -129,11 +145,16 @@ export class BattleEngine {
       }
     }
 
+    // 概念消失の戦場副作用を反映
+    for (const eff of this.activeBattleEffects) {
+      this.activeCounterNotes.push(BATTLE_EFFECT_LABELS[eff])
+    }
+
     if (this.activeCounterNotes.length > 0) {
       this.addPopup(
         CANVAS_W * 0.5,
         52,
-        `概念欠損シナジー発動 ×${this.activeCounterNotes.length}`,
+        `概念波及シナジー ×${this.activeCounterNotes.length}`,
         '#fde047',
         2.1,
         true,
@@ -157,7 +178,9 @@ export class BattleEngine {
     } else if (this.enemyState === 'downed') {
       intent = '瀕死ダウン！今すぐ「捕食」で概念を喰らえ！'
     } else if (this.enemyState === 'stunned') {
-      intent = '体勢崩壊中！（ダメージ 1.4 倍）'
+      intent = this.activeBattleEffects.has('hide-hp-nums')
+        ? '体勢崩壊中！（好機）'
+        : '体勢崩壊中！（ダメージ 1.4 倍）'
     } else if (this.enemyState === 'telegraph' && this.currentSkill) {
       intent = `予兆：${this.currentSkill.name}！`
     }
@@ -177,6 +200,10 @@ export class BattleEngine {
       result: this.result,
       enemyIntentText: intent,
       enemyStunned: this.enemyState === 'stunned' || this.enemyState === 'downed',
+      hideNumbers: this.activeBattleEffects.has('hide-hp-nums'),
+      unstableClock: this.activeBattleEffects.has('unstable-clock'),
+      monochromeArena: this.activeBattleEffects.has('monochrome-arena'),
+      steelWeakened: this.activeBattleEffects.has('weaken-steel-blade'),
     }
   }
 
@@ -192,7 +219,8 @@ export class BattleEngine {
 
     const comboMult = 1 + Math.min(0.45, (this.combo - 1) * 0.08)
     const stunMult = this.enemyState === 'stunned' || this.enemyState === 'downed' ? 1.4 : 1.0
-    const raw = (12 + (this.combo % 3 === 0 ? 6 : 0)) * comboMult * stunMult
+    const steelMult = this.activeBattleEffects.has('weaken-steel-blade') ? 0.75 : 1.0
+    const raw = (12 + (this.combo % 3 === 0 ? 6 : 0)) * comboMult * stunMult * steelMult
     const dmg = Math.max(2, Math.round(raw * (1 - this.enemyEffectiveArmor)))
 
     this.damageEnemy(dmg, this.enemyEffectiveArmor > 0.3 ? '#cbd5e1' : '#ff6b4a', this.combo % 3 === 0)
@@ -210,13 +238,15 @@ export class BattleEngine {
     this.playerAttackKind = 'bite'
 
     const stunMult = this.enemyState === 'stunned' || this.enemyState === 'downed' ? 1.35 : 1.0
-    // 装甲を半分無視する重撃
-    const dmg = Math.max(6, Math.round(30 * stunMult * (1 - this.enemyEffectiveArmor * 0.45)))
+    const steelMult = this.activeBattleEffects.has('weaken-steel-blade') ? 1.25 : 1.0
+    const dmg = Math.max(
+      6,
+      Math.round(30 * stunMult * steelMult * (1 - this.enemyEffectiveArmor * 0.45)),
+    )
     this.damageEnemy(dmg, '#facc15', true)
     this.hitstopTimer = this.quality === 'high' ? 0.06 : 0
     this.triggerShake(7, 0.22)
 
-    // 溜め中なら 45% の確率または弱点済みなら中断させる
     if (this.enemyState === 'telegraph' && this.currentSkill) {
       this.enemyState = 'stunned'
       this.enemyTimer = 1.25
@@ -269,10 +299,11 @@ export class BattleEngine {
   private damageEnemy(dmg: number, color: string, big: boolean): void {
     this.enemyHp = Math.max(0, this.enemyHp - dmg)
     this.enemyHurtAnim = 0.2
+    const dmgText = this.activeBattleEffects.has('hide-hp-nums') ? '???' : `-${dmg}`
     this.addPopup(
       CANVAS_W * 0.72 + (Math.random() - 0.5) * 28,
       110 + (Math.random() - 0.5) * 18,
-      `-${dmg}`,
+      dmgText,
       color,
       0.85,
       big,
@@ -378,7 +409,6 @@ export class BattleEngine {
     // 敵AIステートマシン
     this.enemyTimer -= clamped
     if (this.enemyState === 'downed') {
-      // HP 0 で放置しても 3.2 秒後に自動で捕食フィニッシュに入る（詰み防止）
       if (this.enemyTimer <= 0) {
         this.actionEat()
       }
@@ -401,7 +431,6 @@ export class BattleEngine {
       const skill = this.currentSkill
       this.currentSkill = null
 
-      // ★ 核ギミック：関連する悪魔がすでに喰われていると、概念欠損で技が不発になり敵が大怯み！
       if (skill.blockedByDevilId && this.eatenIds.has(skill.blockedByDevilId)) {
         this.enemyState = 'stunned'
         this.enemyTimer = 2.1
@@ -421,7 +450,11 @@ export class BattleEngine {
       // 通常発動
       this.enemyLungeAnim = 0.28
       this.enemyState = 'recover'
-      this.enemyTimer = Math.max(0.75, 1.2 / this.devil.speed)
+      const baseRecover = Math.max(0.75, 1.2 / this.devil.speed)
+      const clockJitter = this.activeBattleEffects.has('unstable-clock')
+        ? Math.sin(this.time * 11) * 0.25
+        : 0
+      this.enemyTimer = Math.max(0.55, baseRecover + clockJitter)
 
       if (this.dodgeInvulnTimer > 0) {
         this.addPopup(CANVAS_W * 0.28, 102, 'EVADE!', '#38bdf8', 0.9, true)
@@ -432,7 +465,8 @@ export class BattleEngine {
         this.playerHurtAnim = 0.28
         this.combo = 0
         this.triggerShake(7.5, 0.22)
-        this.addPopup(CANVAS_W * 0.28, 106, `-${dmg}`, '#fb7185', 0.95, true)
+        const dmgText = this.activeBattleEffects.has('hide-hp-nums') ? '???' : `-${dmg}`
+        this.addPopup(CANVAS_W * 0.28, 106, dmgText, '#fb7185', 0.95, true)
         this.spawnBurst(CANVAS_W * 0.26, 150, '#fb7185', 12)
 
         if (this.playerHp <= 0) {
@@ -448,6 +482,9 @@ export class BattleEngine {
     const h = CANVAS_H
 
     ctx.save()
+    if (this.activeBattleEffects.has('monochrome-arena')) {
+      ctx.filter = 'grayscale(100%) contrast(1.12)'
+    }
     if (this.shakeTimer > 0 && this.shakeStrength > 0) {
       const sx = (Math.random() - 0.5) * this.shakeStrength * 2
       const sy = (Math.random() - 0.5) * this.shakeStrength * 2
@@ -617,6 +654,7 @@ export class BattleEngine {
     }
 
     ctx.restore()
+    ctx.filter = 'none'
   }
 
   /** オリジナル主人公「顎刃（アギトバ）」：歯車顎ヘルメット＆回転歯刃 */

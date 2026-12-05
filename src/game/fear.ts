@@ -1,10 +1,13 @@
 import { DEVILS, type DevilSpec } from '../data/devils'
 import type { NewsArticle } from '../data/fallbackNews'
+import { collectActiveRippleState } from '../data/rippleGraph'
 
 export interface FearEvaluation {
   word: string
   baseFear: number
   newsBoost: number
+  rippleShift: number
+  rippleReasons: string[]
   totalFear: number // 1..100
   rankLabel: '微弱' | '低' | '中' | '高' | '極大・根源級'
   color: string
@@ -208,15 +211,18 @@ export function matchKnownDevilByWord(rawWord: string): DevilSpec | undefined {
 
 /**
  * 概念の恐怖度（FEAR 1..100）を算出する。
- * 基礎恐怖度 ＋ 現在のニュース紙面での報道量・危機文脈ブーストで決定。
+ * 基礎恐怖度 ＋ ニュース報道ブースト ＋ 他の概念消失による玉突き FEAR 変動（rippleShift）で決定。
  */
-export function evaluateConceptFear(rawWord: string, articles: readonly NewsArticle[]): FearEvaluation {
+export function evaluateConceptFear(
+  rawWord: string,
+  articles: readonly NewsArticle[],
+  eatenDevilIds: ReadonlySet<string> = new Set(),
+): FearEvaluation {
   const word = normalizeConceptWord(rawWord)
   const known = matchKnownDevilByWord(word)
 
   let baseFear = known ? known.baseFear : BASE_FEAR_DICT[word] ?? 0
   if (baseFear === 0) {
-    // 辞書にない自由入力語は、部分一致や不穏な漢字から自然に見積もる
     for (const [k, v] of Object.entries(BASE_FEAR_DICT)) {
       if (k.length >= 2 && word.includes(k)) {
         baseFear = Math.max(baseFear, v - 6)
@@ -227,7 +233,6 @@ export function evaluateConceptFear(rawWord: string, articles: readonly NewsArti
       baseFear = Math.max(baseFear, 54 + scaryMatches.length * 14)
     }
     if (baseFear === 0) {
-      // 日常語・中立語は 16〜32 の低恐怖
       let hash = 0
       for (let i = 0; i < word.length; i += 1) {
         hash = (hash * 31 + word.charCodeAt(i)) % 17
@@ -254,7 +259,31 @@ export function evaluateConceptFear(rawWord: string, articles: readonly NewsArti
   }
 
   const newsBoost = Math.min(20, mentions * 2 + crisisMentions * 3)
-  const totalFear = Math.max(5, Math.min(100, Math.round(baseFear + newsBoost)))
+
+  // 他の概念消失による恐怖度の玉突き変動
+  let rippleShift = 0
+  const rippleReasons: string[] = []
+  if (eatenDevilIds.size > 0) {
+    const ripple = collectActiveRippleState(eatenDevilIds)
+    const keysToCheck = new Set<string>()
+    if (word) keysToCheck.add(word)
+    if (known) {
+      keysToCheck.add(known.concept)
+      for (const kw of known.words) keysToCheck.add(kw)
+    }
+    const matchedTargets = new Set<string>()
+    for (const k of keysToCheck) {
+      const entry = ripple.fearDeltas.get(k)
+      if (entry && !matchedTargets.has(k)) {
+        matchedTargets.add(k)
+        rippleShift += entry.delta
+        rippleReasons.push(...entry.reasons)
+      }
+    }
+    rippleShift = Math.max(-35, Math.min(35, rippleShift))
+  }
+
+  const totalFear = Math.max(5, Math.min(100, Math.round(baseFear + newsBoost + rippleShift)))
 
   let rankLabel: FearEvaluation['rankLabel'] = '微弱'
   let color = '#64748b'
@@ -276,6 +305,8 @@ export function evaluateConceptFear(rawWord: string, articles: readonly NewsArti
     word: word || '不明',
     baseFear,
     newsBoost,
+    rippleShift,
+    rippleReasons: [...new Set(rippleReasons)],
     totalFear,
     rankLabel,
     color,
@@ -285,27 +316,30 @@ export function evaluateConceptFear(rawWord: string, articles: readonly NewsArti
 }
 
 /**
- * 自由入力や既知悪魔から、FEAR（恐怖度）を反映した戦闘用 DevilSpec を生成する。
+ * 自由入力や既知悪魔から、FEAR（恐怖度＋波及変動）を反映した戦闘用 DevilSpec を生成する。
  * 恐れられている概念ほど HP・攻撃力・装甲・速度が強くなる！
  */
 export function buildBattleDevilSpec(
   rawWord: string,
   articles: readonly NewsArticle[],
+  eatenDevilIds: ReadonlySet<string> = new Set(),
 ): { spec: DevilSpec; fear: FearEvaluation; isCustom: boolean } {
   const word = normalizeConceptWord(rawWord)
-  const fear = evaluateConceptFear(word, articles)
+  const fear = evaluateConceptFear(word, articles, eatenDevilIds)
   const known = matchKnownDevilByWord(word)
 
   if (known) {
-    // 既知の悪魔も、ニュース報道によるリアルタイム恐怖ブーストで強さが変動する
-    const boostFactor = 1 + (fear.newsBoost / 100) * 0.6
+    // 報道ブースト＋玉突き FEAR 変動で既知悪魔の強さもリアルタイムに増減する
+    const effectiveDelta = fear.newsBoost + fear.rippleShift
+    const hpScale = Math.max(0.65, 1 + (effectiveDelta / 100) * 0.72)
+    const atkScale = Math.max(0.7, 1 + (effectiveDelta / 100) * 0.55)
     const scaled: DevilSpec = {
       ...known,
-      maxHp: Math.round(known.maxHp * boostFactor),
-      atk: Math.round(known.atk * (1 + (fear.newsBoost / 100) * 0.45)),
+      maxHp: Math.round(known.maxHp * hpScale),
+      atk: Math.round(known.atk * atkScale),
       skills: known.skills.map((sk) => ({
         ...sk,
-        damage: Math.round(sk.damage * (1 + (fear.newsBoost / 100) * 0.4)),
+        damage: Math.round(sk.damage * atkScale),
       })),
     }
     return { spec: scaled, fear, isCustom: false }

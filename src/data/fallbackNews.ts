@@ -10,7 +10,7 @@ export interface NewsArticle {
   url: string
   publishedAt: string
   /** 内部判定用。UI上は本物と悪魔の仕業を見分けにくくするため見た目は完全統一する */
-  kind: 'real' | 'devil_incident'
+  kind: 'real' | 'devil_incident' | 'world_ripple'
   /** 真の元凶悪魔ID（本物のニュース・普通のオカルト記事では undefined） */
   devilId?: string
 }

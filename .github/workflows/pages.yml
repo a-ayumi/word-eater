@@ -1,12 +1,12 @@
-# main に push された時、または 3 時間おきに無料ニュースを取得して GitHub Pages に公開する
+# main に push された時、または 1 時間おきに無料ニュースを取得して GitHub Pages に公開する
 name: Deploy to GitHub Pages
 
 on:
   push:
     branches: [main]
   schedule:
-    # 3時間ごとに無料の公開 RSS/API から最新ニュースを取得して再デプロイ
-    - cron: '0 */3 * * *'
+    # 1時間ごとに無料の公開 RSS/API から最新ニュースを取得して再デプロイ
+    - cron: '0 * * * *'
   workflow_dispatch:
 
 permissions:

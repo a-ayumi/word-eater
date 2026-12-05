@@ -21,9 +21,7 @@ export interface EatConceptOutcome {
   eatenKey: string
   conceptLabel: string
   devilName: string
-  /** 記事に紐づけて狩った場合の推理結果 */
   verdict: 'culprit_killed' | 'wrong_target' | 'false_alarm' | 'standalone'
-  /** 間違えた場合にまだ生きている元凶があるか */
   culpritStillAlive: boolean
 }
 
@@ -33,13 +31,14 @@ export interface OfflineHuntReport {
 }
 
 export interface WorldEvent {
-  type: 'eaten' | 'restored' | 'auto-hunt' | 'reset'
+  type: 'eaten' | 'restored' | 'auto-hunt' | 'reset' | 'ripple-updated'
   key?: string
   concept?: string
   mode?: 'manual' | 'auto'
 }
 
-const SAVE_KEY = 'word-eater-save-v2'
+const SAVE_KEY = 'word-eater-save-v3'
+const PREV_SAVE_KEY = 'word-eater-save-v2'
 
 export const AUTO_HUNT_INTERVAL_SEC: Record<AutoHuntPace, number> = {
   calm: 180,
@@ -56,17 +55,21 @@ export const AUTO_HUNT_PACE_LABELS: Record<AutoHuntPace, string> = {
 const MAX_OFFLINE_AUTO_EATS = 3
 const OFFLINE_MIN_TRIGGER_SEC = 90
 const MAX_CUSTOM_WORDS = 40
+const MAX_DYNAMIC_CASCADE_PER_WORD = 8
 
 interface PersistedSave {
   version: number
   eatenDevilIds: string[]
   customEatenWords: string[]
+  dynamicCascades?: Record<string, string[]>
   solvedArticleIds: string[]
   eatenLog: EatenRecord[]
   autoHuntEnabled: boolean
   autoHuntPace: AutoHuntPace
   autoHuntTimerSec: number
   erasureStyle: ErasureStyle
+  paradoxRewriteEnabled?: boolean
+  metaErosionEnabled?: boolean
   quality: QualityMode
   lastSavedAt: number
 }
@@ -75,6 +78,8 @@ export class GameWorld {
   eatenDevilIds = new Set<string>()
   /** プレイヤーが誤推理や自由入力で捕食した任意ワード */
   customEatenWords = new Set<string>()
+  /** カスタム語に対して Wikipedia API / 共起抽出で得た連鎖消失語 */
+  dynamicCascades: Record<string, string[]> = {}
   /** 元凶の悪魔を正しく撃破して解決した記事ID */
   solvedArticleIds = new Set<string>()
   eatenLog: EatenRecord[] = []
@@ -82,6 +87,8 @@ export class GameWorld {
   autoHuntPace: AutoHuntPace = 'normal'
   autoHuntTimerSec = AUTO_HUNT_INTERVAL_SEC.normal
   erasureStyle: ErasureStyle = 'redact'
+  paradoxRewriteEnabled = true
+  metaErosionEnabled = true
   quality: QualityMode = 'high'
   offlineReport: OfflineHuntReport | null = null
   inBattle = false
@@ -126,9 +133,42 @@ export class GameWorld {
     this.save()
   }
 
+  setParadoxRewriteEnabled(enabled: boolean): void {
+    this.paradoxRewriteEnabled = enabled
+    this.save()
+  }
+
+  setMetaErosionEnabled(enabled: boolean): void {
+    this.metaErosionEnabled = enabled
+    this.save()
+  }
+
   setQuality(q: QualityMode): void {
     this.quality = q
     this.save()
+  }
+
+  setDynamicCascade(rawWord: string, relatedWords: readonly string[]): void {
+    const cleanWord = normalizeConceptWord(rawWord)
+    if (!cleanWord) return
+    if (Object.keys(this.dynamicCascades).length >= MAX_CUSTOM_WORDS && !this.dynamicCascades[cleanWord]) {
+      return
+    }
+
+    const sanitized: string[] = []
+    for (const item of relatedWords) {
+      if (typeof item !== 'string') continue
+      const w = item.trim().slice(0, 16)
+      if (w.length >= 2 && w !== cleanWord && !sanitized.includes(w)) {
+        sanitized.push(w)
+      }
+      if (sanitized.length >= MAX_DYNAMIC_CASCADE_PER_WORD) break
+    }
+    if (sanitized.length === 0) return
+
+    this.dynamicCascades[cleanWord] = sanitized
+    this.save()
+    this.emit({ type: 'ripple-updated', key: `custom:${cleanWord}`, concept: cleanWord })
   }
 
   isConceptEaten(rawWord: string): boolean {
@@ -139,9 +179,6 @@ export class GameWorld {
     return this.customEatenWords.has(clean)
   }
 
-  /**
-   * 既知悪魔IDを指定して直接捕食する（自律捕食・デバッグ用）。
-   */
   eatDevil(devilId: string, mode: 'manual' | 'auto' = 'manual', nowMs = Date.now()): boolean {
     const devil = getDevilById(devilId)
     if (!devil) return false
@@ -168,10 +205,6 @@ export class GameWorld {
     return true
   }
 
-  /**
-   * プレイヤーが推理して指定した単語（既知悪魔でも自由入力語でもOK）を捕食し、
-   * 対象記事の元凶だったかどうか（的中／誤推理／空振り）を判定する。
-   */
   eatConceptWord(
     rawWord: string,
     sourceArticle?: NewsArticle,
@@ -204,7 +237,6 @@ export class GameWorld {
       }
     }
 
-    // 記事に対する推理結果の判定
     let verdict: EatConceptOutcome['verdict'] = 'standalone'
     let culpritStillAlive = false
 
@@ -214,12 +246,10 @@ export class GameWorld {
           verdict = 'culprit_killed'
           this.solvedArticleIds.add(sourceArticle.id)
         } else {
-          // 間違えた悪魔（単語）を食べた！その単語は消えるが、元凶はまだ死んでいない！
           verdict = 'wrong_target'
           culpritStillAlive = !this.eatenDevilIds.has(sourceArticle.devilId)
         }
       } else {
-        // もともと悪魔の仕業ではない普通のニュース／オカルト記事だった！
         verdict = 'false_alarm'
       }
     }
@@ -250,14 +280,12 @@ export class GameWorld {
     }
   }
 
-  /**
-   * 捕食した既知悪魔またはカスタム語を吐き戻して復元する。
-   */
   restoreKey(key: string): boolean {
     if (key.startsWith('custom:')) {
       const word = key.slice('custom:'.length)
       if (!this.customEatenWords.has(word)) return false
       this.customEatenWords.delete(word)
+      delete this.dynamicCascades[word]
       this.save()
       this.emit({ type: 'restored', key, concept: word })
       return true
@@ -273,6 +301,7 @@ export class GameWorld {
   resetAll(): void {
     this.eatenDevilIds.clear()
     this.customEatenWords.clear()
+    this.dynamicCascades = {}
     this.solvedArticleIds.clear()
     this.eatenLog = []
     this.autoHuntTimerSec = this.getAutoHuntInterval()
@@ -335,16 +364,20 @@ export class GameWorld {
     return {
       eatenCount: this.eatenDevilIds.size,
       customEatenCount: this.customEatenWords.size,
+      dynamicCascadeCount: Object.keys(this.dynamicCascades).length,
       totalEatenConcepts: this.eatenDevilIds.size + this.customEatenWords.size,
       totalDevils: DEVILS.length,
       eatenDevilIds: [...this.eatenDevilIds],
       customEatenWords: [...this.customEatenWords],
+      dynamicCascades: this.dynamicCascades,
       solvedIncidentCount: this.solvedArticleIds.size,
       bossesEaten: DEVILS.filter((d) => d.tier === 'boss' && this.eatenDevilIds.has(d.id)).length,
       autoHuntEnabled: this.autoHuntEnabled,
       autoHuntPace: this.autoHuntPace,
       autoHuntTimerSec: Math.round(this.autoHuntTimerSec * 10) / 10,
       erasureStyle: this.erasureStyle,
+      paradoxRewriteEnabled: this.paradoxRewriteEnabled,
+      metaErosionEnabled: this.metaErosionEnabled,
       quality: this.quality,
       elapsedSec: Math.round(this.elapsedSec * 10) / 10,
     }
@@ -354,15 +387,18 @@ export class GameWorld {
     this.lastSavedAt = nowMs
     try {
       const payload: PersistedSave = {
-        version: 2,
+        version: 3,
         eatenDevilIds: [...this.eatenDevilIds],
         customEatenWords: [...this.customEatenWords],
+        dynamicCascades: this.dynamicCascades,
         solvedArticleIds: [...this.solvedArticleIds],
         eatenLog: this.eatenLog,
         autoHuntEnabled: this.autoHuntEnabled,
         autoHuntPace: this.autoHuntPace,
         autoHuntTimerSec: Math.max(1, Math.min(3600, this.autoHuntTimerSec)),
         erasureStyle: this.erasureStyle,
+        paradoxRewriteEnabled: this.paradoxRewriteEnabled,
+        metaErosionEnabled: this.metaErosionEnabled,
         quality: this.quality,
         lastSavedAt: this.lastSavedAt,
       }
@@ -374,7 +410,8 @@ export class GameWorld {
 
   load(nowMs = Date.now()): void {
     try {
-      const raw = window.localStorage.getItem(SAVE_KEY)
+      const raw =
+        window.localStorage.getItem(SAVE_KEY) || window.localStorage.getItem(PREV_SAVE_KEY)
       if (!raw) return
       const parsed = JSON.parse(raw) as Partial<PersistedSave>
       if (!parsed || typeof parsed !== 'object') return
@@ -394,6 +431,29 @@ export class GameWorld {
           if (typeof w === 'string') {
             const clean = normalizeConceptWord(w)
             if (clean) this.customEatenWords.add(clean)
+          }
+        }
+      }
+
+      this.dynamicCascades = {}
+      if (parsed.dynamicCascades && typeof parsed.dynamicCascades === 'object' && !Array.isArray(parsed.dynamicCascades)) {
+        let count = 0
+        for (const [k, list] of Object.entries(parsed.dynamicCascades)) {
+          if (count >= MAX_CUSTOM_WORDS) break
+          const cleanKey = normalizeConceptWord(k)
+          if (!cleanKey || !Array.isArray(list)) continue
+          const validList: string[] = []
+          for (const item of list.slice(0, MAX_DYNAMIC_CASCADE_PER_WORD)) {
+            if (typeof item === 'string') {
+              const trimmed = item.trim().slice(0, 16)
+              if (trimmed.length >= 2 && trimmed !== cleanKey && !validList.includes(trimmed)) {
+                validList.push(trimmed)
+              }
+            }
+          }
+          if (validList.length > 0) {
+            this.dynamicCascades[cleanKey] = validList
+            count += 1
           }
         }
       }
@@ -440,6 +500,12 @@ export class GameWorld {
       if (parsed.erasureStyle === 'redact' || parsed.erasureStyle === 'blank' || parsed.erasureStyle === 'glitch') {
         this.erasureStyle = parsed.erasureStyle
       }
+      if (typeof parsed.paradoxRewriteEnabled === 'boolean') {
+        this.paradoxRewriteEnabled = parsed.paradoxRewriteEnabled
+      }
+      if (typeof parsed.metaErosionEnabled === 'boolean') {
+        this.metaErosionEnabled = parsed.metaErosionEnabled
+      }
       if (parsed.quality === 'high' || parsed.quality === 'low') {
         this.quality = parsed.quality
       }
@@ -451,7 +517,6 @@ export class GameWorld {
         this.autoHuntTimerSec = interval
       }
 
-      // 不在中の自律捕食
       if (
         this.autoHuntEnabled &&
         typeof parsed.lastSavedAt === 'number' &&

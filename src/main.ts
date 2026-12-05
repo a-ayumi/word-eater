@@ -1,6 +1,12 @@
 import './style.css'
+import { getCommentsForArticle } from './data/comments'
 import { DEVILS, getDevilById, type DevilSpec, type NewsCategory } from './data/devils'
 import type { NewsArticle } from './data/fallbackNews'
+import {
+  buildRippleSummaryLines,
+  collectActiveRippleState,
+  getRippleRule,
+} from './data/rippleGraph'
 import { BattleEngine, type BattleResult } from './game/battle'
 import {
   buildErasureMatcher,
@@ -17,7 +23,11 @@ import {
   extractCandidateWords,
   normalizeConceptWord,
 } from './game/fear'
-import { loadAllNews } from './game/newsService'
+import { buildWorldHeadlineArticles, loadAllNews } from './game/newsService'
+import {
+  extractLocalCooccurrenceWords,
+  fetchWikipediaRelatedWords,
+} from './game/wikiRipple'
 import {
   AUTO_HUNT_PACE_LABELS,
   GameWorld,
@@ -76,6 +86,7 @@ function formatHeaderDate(now: Date): string {
 // アプリ状態
 // =========================================================
 const world = new GameWorld()
+let baseArticles: NewsArticle[] = []
 let articles: NewsArticle[] = []
 let newsSources: string[] = []
 let newsFetchedAt = ''
@@ -97,6 +108,7 @@ let lastBattleTime = 0
 // DOM 参照
 const elHeaderDate = mustEl<HTMLElement>('header-date')
 const elBrandSub = mustEl<HTMLElement>('brand-sub')
+const elBtnRefreshNews = mustEl<HTMLButtonElement>('btn-refresh-news')
 const elCodexBadge = mustEl<HTMLElement>('codex-badge')
 const elCollapseValue = mustEl<HTMLElement>('collapse-value')
 const elBreakingTag = mustEl<HTMLElement>('breaking-tag')
@@ -120,6 +132,7 @@ const elModalArticleErasureNote = mustEl<HTMLElement>('modal-article-erasure-not
 const elModalArticleBody = mustEl<HTMLElement>('modal-article-body')
 const elModalArticleLinkWrap = mustEl<HTMLElement>('modal-article-link-wrap')
 const elModalArticleLink = mustEl<HTMLAnchorElement>('modal-article-link')
+const elModalCommentsSection = mustEl<HTMLElement>('modal-comments-section')
 const elModalDeductionBox = mustEl<HTMLElement>('modal-deduction-box')
 
 const elFreeHuntModal = mustEl<HTMLElement>('free-hunt-modal')
@@ -147,6 +160,7 @@ const elBattleResultCard = mustEl<HTMLElement>('battle-result-card')
 const elBattleResultBadge = mustEl<HTMLElement>('battle-result-badge')
 const elBattleResultTitle = mustEl<HTMLElement>('battle-result-title')
 const elBattleResultDesc = mustEl<HTMLElement>('battle-result-desc')
+const elBattleRippleReport = mustEl<HTMLElement>('battle-ripple-report')
 const elBtnBattleBack = mustEl<HTMLButtonElement>('btn-battle-back-news')
 const elBtnBattleRetry = mustEl<HTMLButtonElement>('btn-battle-retry')
 
@@ -154,6 +168,8 @@ const elCodexModal = mustEl<HTMLElement>('codex-modal')
 const elCodexBody = mustEl<HTMLElement>('codex-body')
 const elSettingsModal = mustEl<HTMLElement>('settings-modal')
 const elChkAutoHunt = mustEl<HTMLInputElement>('chk-auto-hunt')
+const elChkParadoxRewrite = mustEl<HTMLInputElement>('chk-paradox-rewrite')
+const elChkMetaErosion = mustEl<HTMLInputElement>('chk-meta-erosion')
 const elOfflineModal = mustEl<HTMLElement>('offline-modal')
 const elOfflineBody = mustEl<HTMLElement>('offline-body')
 
@@ -172,18 +188,99 @@ function pushToast(text: string): void {
   }, 4600)
 }
 
+function getActiveRipple() {
+  return collectActiveRippleState(
+    world.eatenDevilIds,
+    world.customEatenWords,
+    world.dynamicCascades,
+  )
+}
+
+function getCurrentMatcher() {
+  const ripple = getActiveRipple()
+  const muteQuotes = world.metaErosionEnabled && ripple.uiEffects.has('mute-quotes')
+  return buildErasureMatcher(
+    world.eatenDevilIds,
+    world.customEatenWords,
+    world.dynamicCascades,
+    {
+      paradoxRewriteEnabled: world.paradoxRewriteEnabled,
+      muteQuotes,
+    },
+  )
+}
+
+function rebuildVisibleArticles(): void {
+  const worldHeadlines = buildWorldHeadlineArticles(world.eatenDevilIds)
+  const combined = [...worldHeadlines, ...baseArticles]
+  const ripple = getActiveRipple()
+
+  if (world.metaErosionEnabled && ripple.uiEffects.has('shuffle-time')) {
+    // 時間概念の消滅で記事の時系列順序が狂う
+    combined.sort((a, b) => {
+      const ha = (a.id.charCodeAt(0) * 31 + a.title.length * 17) % 101
+      const hb = (b.id.charCodeAt(0) * 31 + b.title.length * 17) % 101
+      return ha - hb
+    })
+  } else {
+    combined.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+  }
+  articles = combined
+}
+
+/**
+ * 自由入力ワードを捕食した際の非同期 Wikipedia 関連語波及（取得できたら即紙面に反映）。
+ */
+async function triggerWikipediaCascade(word: string): Promise<void> {
+  const related = await fetchWikipediaRelatedWords(word)
+  if (related.length === 0) return
+  const existing = world.dynamicCascades[word] ?? []
+  const merged = [...new Set([...existing, ...related])]
+  world.setDynamicCascade(word, merged)
+  pushToast(`「${word}」消失が連鎖波及：${merged.slice(0, 4).join('・')} なども紙面から欠落しました`)
+}
+
 // =========================================================
-// ニュース画面全体の描画（本物の記事と悪魔の記事を外見上完全統一！）
+// ニュース画面全体の描画（本物の記事と悪魔の記事を外見上完全統一＋メタ侵食反映）
 // =========================================================
+function applyUiMetaErosion(stats: ReturnType<typeof computeWorldErasureStats>): void {
+  const ripple = getActiveRipple()
+  const metaOn = world.metaErosionEnabled
+
+  const isPaper = metaOn && ripple.uiEffects.has('monochrome-paper')
+  document.body.classList.toggle('meta-paper-print', isPaper)
+  elBtnRefreshNews.textContent = isPaper ? '号外配達' : '更新'
+
+  const hideNums = metaOn && ripple.uiEffects.has('hide-numbers')
+  elCodexBadge.textContent = hideNums
+    ? '██'
+    : String(world.eatenDevilIds.size + world.customEatenWords.size)
+  elCollapseValue.textContent = hideNums ? '██%' : `${stats.collapsePercent.toFixed(1)}%`
+
+  const econTab = elCategoryNav.querySelector<HTMLButtonElement>('button[data-cat="economy"]')
+  if (econTab) {
+    const eroded = metaOn && ripple.uiEffects.has('drop-economy-tab')
+    econTab.textContent = eroded ? '██' : '経済'
+    econTab.classList.toggle('tab-eroded', eroded)
+  }
+
+  const worldTab = elCategoryNav.querySelector<HTMLButtonElement>('button[data-cat="world"]')
+  if (worldTab) {
+    const eroded = metaOn && ripple.uiEffects.has('drop-world-tab')
+    worldTab.textContent = eroded ? '██' : '国際'
+    worldTab.classList.toggle('tab-eroded', eroded)
+  }
+}
+
 function renderAll(): void {
-  const matcher = buildErasureMatcher(world.eatenDevilIds, world.customEatenWords)
+  rebuildVisibleArticles()
+  const matcher = getCurrentMatcher()
   const style = world.erasureStyle
   const stats = computeWorldErasureStats(articles, matcher)
 
   renderErasedInto(elHeaderDate, formatHeaderDate(new Date()), matcher, style, freshHighlightKey)
   renderErasedInto(elBrandSub, '国内・国際・経済・科学・不思議ニュース', matcher, style, freshHighlightKey)
-  elCodexBadge.textContent = String(world.eatenDevilIds.size + world.customEatenWords.size)
-  elCollapseValue.textContent = `${stats.collapsePercent.toFixed(1)}%`
+  applyUiMetaErosion(stats)
 
   renderErasedInto(elBreakingText, breakingMessage, matcher, style, freshHighlightKey)
   elBreakingTag.textContent =
@@ -195,10 +292,13 @@ function renderAll(): void {
   const srcText = document.createElement('span')
   srcText.textContent = `情報源：${newsSources.slice(0, 5).join(' / ')}${newsSources.length > 5 ? ' ほか' : ''}`
   elSourceStrip.appendChild(srcText)
-  if (stats.totalHits > 0) {
+  if (stats.totalHits > 0 || stats.totalRewrites > 0) {
     const statPill = document.createElement('span')
     statPill.className = 'pill pill-erased-count'
-    statPill.textContent = `紙面全体で ${stats.totalHits} 箇所の言葉が消失中`
+    const hideNums = world.metaErosionEnabled && getActiveRipple().uiEffects.has('hide-numbers')
+    statPill.textContent = hideNums
+      ? '紙面全体で ██ 箇所の言葉が消失・改変中'
+      : `紙面全体で 消失 ${stats.totalHits}語 / 改変 ${stats.totalRewrites}箇所`
     elSourceStrip.appendChild(statPill)
   }
 
@@ -226,7 +326,6 @@ function renderAll(): void {
     }
   }
 
-  // トレンドワード
   elTrendList.textContent = ''
   for (const kw of TREND_KEYWORDS) {
     const tag = document.createElement('span')
@@ -235,10 +334,7 @@ function renderAll(): void {
     elTrendList.appendChild(tag)
   }
 
-  // 未解決の異常気配（正体ネタバレなし）
   renderIncidentBoard(matcher, style)
-
-  // 消失ログ
   renderErasureLog()
 
   if (openArticleId && !elArticleModal.classList.contains('hidden')) {
@@ -263,13 +359,16 @@ function renderHunterStrip(): void {
     return
   }
   elAutoHuntDot.className = 'hunter-dot'
+  const ripple = getActiveRipple()
+  const timeLost =
+    world.metaErosionEnabled &&
+    (ripple.uiEffects.has('shuffle-time') || ripple.uiEffects.has('hide-numbers'))
   const sec = Math.max(1, Math.ceil(world.autoHuntTimerSec))
-  elAutoHuntStatus.textContent = `自律巡回中（放置捕食）：次まで ${sec} 秒`
+  elAutoHuntStatus.textContent = timeLost
+    ? '自律巡回中（放置捕食）：次まで ?? 秒'
+    : `自律巡回中（放置捕食）：次まで ${sec} 秒`
 }
 
-/**
- * 悪魔の仕業かどうかを一覧上で一切ネタバレしない、完全統一されたメタ行。
- */
 function buildMetaRow(
   art: NewsArticle,
   matcher: ReturnType<typeof buildErasureMatcher>,
@@ -290,11 +389,17 @@ function buildMetaRow(
     row.appendChild(solvedPill)
   }
 
-  const hits = countErasedInText(`${art.title}\n${art.summary}\n${art.body}`, matcher).hits
-  if (hits > 0) {
+  const counts = countErasedInText(`${art.title}\n${art.summary}\n${art.body}`, matcher)
+  const totalAffected = counts.hits + counts.rewrites
+  if (totalAffected > 0) {
     const hitPill = document.createElement('span')
     hitPill.className = 'pill pill-erased-count'
-    hitPill.textContent = `消失 ${hits}語`
+    const hideNums = world.metaErosionEnabled && getActiveRipple().uiEffects.has('hide-numbers')
+    hitPill.textContent = hideNums
+      ? '変質 ██'
+      : counts.rewrites > 0
+        ? `消失${counts.hits} / 改変${counts.rewrites}`
+        : `消失 ${counts.hits}語`
     row.appendChild(hitPill)
   }
 
@@ -357,9 +462,6 @@ function buildArticleRow(
   return row
 }
 
-/**
- * 正体を伏せた「未解決の異常気配」ボード（大悪魔の名前や弱点は討伐まで非公開）。
- */
 function renderIncidentBoard(
   matcher: ReturnType<typeof buildErasureMatcher>,
   style: ErasureStyle,
@@ -393,7 +495,7 @@ function renderIncidentBoard(
     const sub = document.createElement('div')
     sub.className = 'boss-item-sub'
     sub.textContent = isSolved
-      ? `関連する概念「${boss.concept}」は世界から消滅しました。`
+      ? `関連する概念「${boss.concept}」と波及語が世界から欠落しました。`
       : '関連する記事から正体と弱点になりそうな概念を推理してください。'
     card.appendChild(sub)
 
@@ -414,7 +516,8 @@ function renderErasureLog(): void {
   if (world.eatenLog.length === 0) {
     const empty = document.createElement('div')
     empty.style.color = '#64748b'
-    empty.textContent = 'まだ概念は失われていません。怪しい記事を開いて悪魔の正体を推理・討伐するか、自律巡回を待つと言葉が消え始めます。'
+    empty.textContent =
+      'まだ概念は失われていません。怪しい記事を開いて悪魔の正体を推理・討伐するか、自律巡回を待つと言葉が消え始めます。'
     elErasureLog.appendChild(empty)
     return
   }
@@ -449,7 +552,7 @@ function renderErasureLog(): void {
 }
 
 // =========================================================
-// 記事詳細モーダル ＆ 全記事共通「正体推理・出撃パネル」
+// 記事詳細モーダル（本文＋読者コメント欄＋正体推理パネル）
 // =========================================================
 function openArticleModal(articleId: string): void {
   const art = articles.find((a) => a.id === articleId)
@@ -460,7 +563,7 @@ function openArticleModal(articleId: string): void {
 }
 
 function renderArticleDetail(art: NewsArticle): void {
-  const matcher = buildErasureMatcher(world.eatenDevilIds, world.customEatenWords)
+  const matcher = getCurrentMatcher()
   const style = world.erasureStyle
 
   renderErasedInto(
@@ -471,10 +574,13 @@ function renderArticleDetail(art: NewsArticle): void {
   )
   renderErasedInto(elModalArticleTitle, art.title, matcher, style, freshHighlightKey)
 
-  const hits = countErasedInText(`${art.title}\n${art.summary}\n${art.body}`, matcher).hits
-  if (hits > 0) {
+  const counts = countErasedInText(`${art.title}\n${art.summary}\n${art.body}`, matcher)
+  if (counts.hits > 0 || counts.rewrites > 0) {
     elModalArticleErasureNote.classList.remove('hidden')
-    elModalArticleErasureNote.textContent = `⚠ この記事は概念捕食の影響を受けており、${hits} 箇所の言葉が世界から消失しています。`
+    elModalArticleErasureNote.textContent =
+      counts.rewrites > 0
+        ? `⚠ この記事は概念波及を受けており、${counts.hits} 箇所の言葉が消失・${counts.rewrites} 箇所が別の意味に改変されています。`
+        : `⚠ この記事は概念捕食の影響を受けており、${counts.hits} 箇所の言葉が世界から消失しています。`
   } else {
     elModalArticleErasureNote.classList.add('hidden')
   }
@@ -493,13 +599,56 @@ function renderArticleDetail(art: NewsArticle): void {
     elModalArticleLinkWrap.classList.add('hidden')
   }
 
+  // 読者コメント欄を描画（コメントにも概念消失＆辻褄合わせが適用される）
+  renderArticleComments(art, matcher, style)
+
+  // 正体推理＆出撃パネルを描画
   renderDeductionPanel(elModalDeductionBox, art)
 }
 
-/**
- * プレイヤー自身が「この記事は悪魔の仕業か？ 何の悪魔か？」を推理して単語を選ぶ/入力する共通パネル。
- * 本物のニュースでも悪魔の事件記事でも、見た目は完全に同一。
- */
+function renderArticleComments(
+  art: NewsArticle,
+  matcher: ReturnType<typeof buildErasureMatcher>,
+  style: ErasureStyle,
+): void {
+  const comments = getCommentsForArticle(art)
+  elModalCommentsSection.textContent = ''
+
+  const h3 = document.createElement('h3')
+  h3.className = 'comments-title'
+  const hideNums = world.metaErosionEnabled && getActiveRipple().uiEffects.has('hide-numbers')
+  h3.textContent = hideNums ? '読者コメント（██件）' : `読者コメント（${comments.length}件）`
+  elModalCommentsSection.appendChild(h3)
+
+  for (const c of comments) {
+    const item = document.createElement('div')
+    item.className = 'comment-item'
+
+    const head = document.createElement('div')
+    head.className = 'comment-head'
+
+    const authorSpan = document.createElement('span')
+    authorSpan.className = 'comment-author'
+    renderErasedInto(authorSpan, c.author, matcher, style, freshHighlightKey)
+    head.appendChild(authorSpan)
+
+    const metaSpan = document.createElement('span')
+    const metaText = hideNums
+      ? `${c.timeLabel} ・ 共感 ██`
+      : `${c.timeLabel} ・ 共感 ${c.likes}`
+    renderErasedInto(metaSpan, metaText, matcher, style, freshHighlightKey)
+    head.appendChild(metaSpan)
+    item.appendChild(head)
+
+    const bodyP = document.createElement('p')
+    bodyP.className = 'comment-text'
+    renderErasedInto(bodyP, c.text, matcher, style, freshHighlightKey)
+    item.appendChild(bodyP)
+
+    elModalCommentsSection.appendChild(item)
+  }
+}
+
 function renderDeductionPanel(container: HTMLElement, sourceArticle?: NewsArticle): void {
   container.textContent = ''
 
@@ -523,7 +672,7 @@ function renderDeductionPanel(container: HTMLElement, sourceArticle?: NewsArticl
   const sub = document.createElement('p')
   sub.className = 'deduction-sub'
   sub.textContent = sourceArticle
-    ? '普通のニュースやただのオカルト記事なら空振りになります。間違えた単語を喰らってもその言葉はニュースから消えますが、悪さをしている元凶は死にません。強く恐れられる概念ほど手強い悪魔になります。'
+    ? '普通のニュースやただのオカルト記事なら空振りになります。間違えた単語を喰らってもその言葉と連鎖語は消えますが、悪さをしている元凶は死にません。強く恐れられる概念ほど手強い悪魔になります。'
     : '記事を読まずに直接概念を指定して戦えます。強敵の構成要素（火薬・鉄・雷など）を先に喰らって弱体化させるのにも有効です。'
   container.appendChild(sub)
 
@@ -542,7 +691,7 @@ function renderDeductionPanel(container: HTMLElement, sourceArticle?: NewsArticl
   input.type = 'text'
   input.className = 'deduction-input'
   input.maxLength = 16
-  input.placeholder = '自分で考えた言葉を入力（例：爆弾、鉄、波動、地震…）'
+  input.placeholder = '自分で考えた言葉を入力（例：爆弾、鉄、猫、地震…）'
   input.value = selectedWord
   inputRow.appendChild(input)
 
@@ -567,7 +716,7 @@ function renderDeductionPanel(container: HTMLElement, sourceArticle?: NewsArticl
       return
     }
 
-    const evalFear = evaluateConceptFear(selectedWord, articles)
+    const evalFear = evaluateConceptFear(selectedWord, articles, world.eatenDevilIds)
     const impact = previewConceptWordImpact(articles, selectedWord)
     const alreadyEaten = world.isConceptEaten(selectedWord)
 
@@ -596,11 +745,16 @@ function renderDeductionPanel(container: HTMLElement, sourceArticle?: NewsArticl
     const metaLine = document.createElement('div')
     metaLine.style.color = '#cbd5e1'
     metaLine.style.fontSize = '11.5px'
-    const boostText =
-      evalFear.newsBoost > 0 ? `（報道恐怖ブースト +${evalFear.newsBoost}）` : ''
+    const boostParts: string[] = []
+    if (evalFear.newsBoost > 0) boostParts.push(`報道+${evalFear.newsBoost}`)
+    if (evalFear.rippleShift !== 0) {
+      const sign = evalFear.rippleShift > 0 ? `+${evalFear.rippleShift}` : String(evalFear.rippleShift)
+      boostParts.push(`波及${sign}: ${evalFear.rippleReasons.slice(0, 2).join('・')}`)
+    }
+    const boostText = boostParts.length > 0 ? `（${boostParts.join(' / ')}）` : ''
     metaLine.textContent = alreadyEaten
-      ? `✓ この概念はすでに世界から消失しています`
-      : `捕食すると現在の紙面から ${impact} 箇所が消失 ${boostText}`
+      ? '✓ この概念はすでに世界から消失しています'
+      : `捕食すると紙面から約 ${impact} 箇所が消失・改変 ${boostText}`
     previewCard.appendChild(metaLine)
 
     fightBtn.disabled = alreadyEaten
@@ -642,16 +796,17 @@ function renderDeductionPanel(container: HTMLElement, sourceArticle?: NewsArticl
 }
 
 // =========================================================
-// 手動アクションバトル（既知悪魔も自由入力悪魔も恐怖度FEAR連動で戦闘！）
+// 手動アクションバトル
 // =========================================================
 function startConceptBattle(rawWord: string, sourceArticle?: NewsArticle): void {
   const cleanWord = normalizeConceptWord(rawWord)
   if (!cleanWord) return
 
-  const { spec, fear } = buildBattleDevilSpec(cleanWord, articles)
+  const { spec, fear } = buildBattleDevilSpec(cleanWord, articles, world.eatenDevilIds)
   stopBattleLoop()
   world.inBattle = true
   elBattleResultCard.classList.add('hidden')
+  elBattleRippleReport.classList.add('hidden')
   elBattleModal.classList.remove('hidden')
 
   elBattleKicker.textContent = `CONCEPT HUNT // FEAR ${fear.totalFear}（${fear.rankLabel}）`
@@ -667,13 +822,14 @@ function startConceptBattle(rawWord: string, sourceArticle?: NewsArticle): void 
     },
     fear.totalFear,
     fear.rankLabel,
+    world.metaErosionEnabled,
   )
 
   activeBattleCtx = { engine, targetWord: cleanWord, sourceArticle }
 
   if (engine.activeCounterNotes.length > 0) {
     elBattleSynergyBar.classList.remove('hidden')
-    elBattleSynergyBar.textContent = `事前捕食シナジー発動：${engine.activeCounterNotes.join(' ／ ')}`
+    elBattleSynergyBar.textContent = `概念波及シナジー：${engine.activeCounterNotes.join(' ／ ')}`
   } else if (fear.totalFear >= 78) {
     elBattleSynergyBar.classList.remove('hidden')
     elBattleSynergyBar.textContent = `⚠ 強い恐怖を集める概念（FEAR ${fear.totalFear}）。関連する構成概念を先に喰らうと弱体化できる可能性があります`
@@ -713,24 +869,62 @@ function syncBattleHud(): void {
   if (!activeBattleCtx) return
   const snap = activeBattleCtx.engine.getSnapshot()
 
-  elBattlePlayerHpText.textContent = `${snap.playerHp} / ${snap.playerMaxHp}`
+  elBattlePlayerHpText.textContent = snap.hideNumbers
+    ? '??? / ???'
+    : `${snap.playerHp} / ${snap.playerMaxHp}`
   elBattlePlayerHpBar.style.width = `${(snap.playerHp / snap.playerMaxHp) * 100}%`
 
-  elBattleEnemyHpText.textContent = `${snap.enemyHp} / ${snap.enemyMaxHp}`
+  elBattleEnemyHpText.textContent = snap.hideNumbers
+    ? '??? / ???'
+    : `${snap.enemyHp} / ${snap.enemyMaxHp}`
   elBattleEnemyHpBar.style.width = `${(snap.enemyHp / snap.enemyMaxHp) * 100}%`
 
-  elBattleCombo.textContent = `${snap.combo} HIT`
+  elBattleCombo.textContent = snap.hideNumbers ? '? HIT' : `${snap.combo} HIT`
   elBattleIntent.textContent = snap.enemyIntentText
 
   elBtnBite.disabled = snap.biteCooldown > 0 || snap.result !== 'ongoing'
   elBtnBiteSub.textContent =
-    snap.biteCooldown > 0 ? `準備中 ${snap.biteCooldown.toFixed(1)}秒` : '装甲貫通 [L]'
+    snap.biteCooldown > 0
+      ? snap.unstableClock
+        ? '準備中…'
+        : `準備中 ${snap.biteCooldown.toFixed(1)}秒`
+      : '装甲貫通 [L]'
 
   elBtnDodge.disabled = snap.dodgeCooldown > 0 || snap.result !== 'ongoing'
 
   elBtnEat.disabled = !snap.canEat
   elBtnEat.classList.toggle('ready', snap.canEat)
-  elBtnEatSub.textContent = snap.canEat ? '今すぐ喰らえ！ [E]' : 'HP28%以下で解禁 [E]'
+  elBtnEatSub.textContent = snap.canEat
+    ? '今すぐ喰らえ！ [E]'
+    : snap.hideNumbers
+      ? '瀕死で解禁 [E]'
+      : 'HP28%以下で解禁 [E]'
+}
+
+function renderBattleRippleReport(
+  eatenKey: string,
+  conceptLabel: string,
+  dynamicWords: readonly string[],
+): void {
+  const lines = buildRippleSummaryLines(eatenKey, conceptLabel, articles, dynamicWords)
+  elBattleRippleReport.textContent = ''
+  if (lines.length === 0) {
+    elBattleRippleReport.classList.add('hidden')
+    return
+  }
+
+  elBattleRippleReport.classList.remove('hidden')
+  const title = document.createElement('div')
+  title.className = 'ripple-report-title'
+  title.textContent = `波及レポート：「${conceptLabel}」消失による連鎖`
+  elBattleRippleReport.appendChild(title)
+
+  for (const line of lines) {
+    const div = document.createElement('div')
+    div.className = 'ripple-line'
+    div.textContent = line
+    elBattleRippleReport.appendChild(div)
+  }
 }
 
 function handleBattleFinish(
@@ -755,6 +949,17 @@ function handleBattleFinish(
     const outcome = world.eatConceptWord(targetWord, sourceArticle)
     freshHighlightKey = outcome.eatenKey
 
+    // 自由入力のカスタム語は即座に記事内共起語で初期波及し、裏で Wikipedia API 連鎖も引く
+    let dynamicWords: string[] = []
+    if (outcome.eatenKey.startsWith('custom:')) {
+      const localWords = extractLocalCooccurrenceWords(outcome.conceptLabel, articles)
+      if (localWords.length > 0) {
+        world.setDynamicCascade(outcome.conceptLabel, localWords)
+        dynamicWords = localWords
+      }
+      void triggerWikipediaCascade(outcome.conceptLabel)
+    }
+
     elBattleResultBadge.classList.remove('hidden', 'verdict-hit', 'verdict-wrong', 'verdict-false')
 
     if (outcome.verdict === 'culprit_killed') {
@@ -762,31 +967,32 @@ function handleBattleFinish(
       elBattleResultBadge.textContent = '推理的中・元凶討伐'
       elBattleResultTitle.textContent = `元凶「${outcome.devilName}」を捕食した！`
       elBattleResultDesc.textContent =
-        `推理が的中！ 悪さをしていた本当の悪魔を討伐し、概念「${outcome.conceptLabel}」を世界から消去しました。ニュース紙面から ${impact} 箇所の言葉が消滅し、この事件は収束しました。`
-      breakingMessage = `【元凶討伐】「${outcome.conceptLabel}」が世界から消滅 — 記事 ${impact} 箇所が欠落`
+        `推理が的中！ 悪さをしていた本当の悪魔を討伐し、概念「${outcome.conceptLabel}」を世界から消去しました。ニュース紙面から ${impact} 箇所の言葉が消失・改変されました。`
+      breakingMessage = `【元凶討伐】「${outcome.conceptLabel}」が世界から消滅 — 記事 ${impact} 箇所に波及`
     } else if (outcome.verdict === 'wrong_target') {
       elBattleResultBadge.classList.add('verdict-wrong')
       elBattleResultBadge.textContent = '誤推理・元凶はまだ健在'
       elBattleResultTitle.textContent = `「${outcome.conceptLabel}」は消えた……が、元凶ではない！`
       elBattleResultDesc.textContent =
-        `「${outcome.devilName}」を喰らったことで、紙面から ${impact} 箇所の「${outcome.conceptLabel}」が消滅しました。しかし、この記事で悪さをしている本当の悪魔はまだ死んでいません！（もし関連する構成概念なら、本命の弱体化には役立ちます）`
-      breakingMessage = `【概念消失】「${outcome.conceptLabel}」が消失（${impact} 箇所） — 異常事態はなお継続中`
+        `「${outcome.devilName}」を喰らったことで、紙面から ${impact} 箇所の「${outcome.conceptLabel}」関連語が消失しました。しかし、この記事で悪さをしている本当の悪魔はまだ死んでいません！`
+      breakingMessage = `【概念消失】「${outcome.conceptLabel}」が消失（${impact} 箇所に波及） — 異常事態はなお継続中`
     } else if (outcome.verdict === 'false_alarm') {
       elBattleResultBadge.classList.add('verdict-false')
       elBattleResultBadge.textContent = '空振り・ただのニュースだった'
       elBattleResultTitle.textContent = `「${outcome.conceptLabel}」が世界から消えた`
       elBattleResultDesc.textContent =
-        `「${outcome.devilName}」を喰らい、ニュースから ${impact} 箇所の言葉が失われました。……しかし、もともとこの記事に悪魔の仕業はなかったようです（本物の報道・オカルト記事でした）。`
+        `「${outcome.devilName}」を喰らい、ニュースから ${impact} 箇所の言葉が失われました。……しかし、もともとこの記事に悪魔の仕業はなかったようです。`
       breakingMessage = `【概念消失】「${outcome.conceptLabel}」に関する記述が ${impact} 箇所から消失`
     } else {
       elBattleResultBadge.classList.add('verdict-hit')
       elBattleResultBadge.textContent = '概念捕食完了'
       elBattleResultTitle.textContent = `「${outcome.conceptLabel}」を捕食した！`
       elBattleResultDesc.textContent =
-        `${outcome.devilName}を喰い尽くし、ニュース紙面から ${impact} 箇所の言葉が消滅しました。`
-      breakingMessage = `【概念消失】「${outcome.conceptLabel}」が世界から消滅 — 記事 ${impact} 箇所が欠落`
+        `${outcome.devilName}を喰い尽くし、ニュース紙面から ${impact} 箇所の言葉が消失・改変されました。`
+      breakingMessage = `【概念消失】「${outcome.conceptLabel}」が世界から消滅 — 記事 ${impact} 箇所に波及`
     }
 
+    renderBattleRippleReport(outcome.eatenKey, outcome.conceptLabel, dynamicWords)
     elBtnBattleRetry.classList.add('hidden')
     renderAll()
     window.setTimeout(() => {
@@ -794,6 +1000,7 @@ function handleBattleFinish(
     }, 1500)
   } else if (res === 'defeated') {
     elBattleResultBadge.classList.add('hidden')
+    elBattleRippleReport.classList.add('hidden')
     elBattleResultTitle.textContent = '顎刃が撃退された…'
     elBattleResultDesc.textContent =
       `${spec.name}は強い恐怖を集めており正面突破は容易ではありません。ニュースから関連する構成概念の悪魔を先に喰らって弱体化させるか、赤い予兆に合わせた「回避（Shift）」でジャスト回避を狙いましょう！`
@@ -802,7 +1009,7 @@ function handleBattleFinish(
 }
 
 // =========================================================
-// 消失図鑑（捕食した概念の確認＆吐き戻し復元。未捕食の正体はネタバレ防止で伏せる）
+// 消失図鑑
 // =========================================================
 function renderCodex(): void {
   elCodexBody.textContent = ''
@@ -814,7 +1021,7 @@ function renderCodex(): void {
   intro.style.fontSize = '12.5px'
   intro.style.color = '#5a6475'
   intro.style.marginTop = '0'
-  intro.textContent = `これまでに世界から消去した概念：計 ${eatenKnown.length + customList.length} 件（うち街の事件元凶 ${eatenKnown.length} / ${DEVILS.length} 体）。間違えて食べてしまった言葉もここから「吐き戻す」ことで元に戻せます。`
+  intro.textContent = `これまでに世界から消去した概念：計 ${eatenKnown.length + customList.length} 件（うち街の事件元凶 ${eatenKnown.length} / ${DEVILS.length} 体）。ここから「吐き戻す」と、連鎖消失や UI メタ侵食も即座に元へ戻ります。`
   elCodexBody.appendChild(intro)
 
   if (eatenKnown.length === 0 && customList.length === 0) {
@@ -834,6 +1041,7 @@ function renderCodex(): void {
     const grid = document.createElement('div')
     grid.className = 'codex-grid'
     for (const d of eatenKnown) {
+      const rule = getRippleRule(d.id)
       const card = document.createElement('div')
       card.className = 'codex-card eaten'
 
@@ -850,7 +1058,10 @@ function renderCodex(): void {
 
       const w = document.createElement('div')
       w.className = 'codex-words'
-      w.textContent = `消失中の語：${d.words.slice(0, 6).join(' / ')}`
+      const cascadeSample = rule?.cascadeWords.slice(0, 4).join(' / ')
+      w.textContent = cascadeSample
+        ? `直接：${d.words.slice(0, 4).join(' / ')} ｜ 連鎖：${cascadeSample}`
+        : `消失中の語：${d.words.slice(0, 6).join(' / ')}`
       card.appendChild(w)
 
       const actions = document.createElement('div')
@@ -861,7 +1072,7 @@ function renderCodex(): void {
       resBtn.textContent = '吐き戻して復元'
       resBtn.addEventListener('click', () => {
         world.restoreKey(d.id)
-        pushToast(`概念「${d.concept}」をニュースへ復元しました。`)
+        pushToast(`概念「${d.concept}」と波及効果をすべて復元しました。`)
       })
       actions.appendChild(resBtn)
       card.appendChild(actions)
@@ -879,7 +1090,8 @@ function renderCodex(): void {
     const grid2 = document.createElement('div')
     grid2.className = 'codex-grid'
     for (const word of customList) {
-      const fear = evaluateConceptFear(word, articles)
+      const fear = evaluateConceptFear(word, articles, world.eatenDevilIds)
+      const cascades = world.dynamicCascades[word] ?? []
       const card = document.createElement('div')
       card.className = 'codex-card eaten'
 
@@ -896,7 +1108,10 @@ function renderCodex(): void {
 
       const w = document.createElement('div')
       w.className = 'codex-words'
-      w.textContent = `消失中の語：${word}`
+      w.textContent =
+        cascades.length > 0
+          ? `直接：${word} ｜ 連鎖：${cascades.slice(0, 4).join(' / ')}`
+          : `消失中の語：${word}`
       card.appendChild(w)
 
       const actions = document.createElement('div')
@@ -907,7 +1122,7 @@ function renderCodex(): void {
       resBtn.textContent = '吐き戻して復元'
       resBtn.addEventListener('click', () => {
         world.restoreKey(`custom:${word}`)
-        pushToast(`言葉「${word}」をニュースへ復元しました。`)
+        pushToast(`言葉「${word}」と連鎖波及を復元しました。`)
       })
       actions.appendChild(resBtn)
       card.appendChild(actions)
@@ -919,6 +1134,8 @@ function renderCodex(): void {
 
 function syncSettingsUi(): void {
   elChkAutoHunt.checked = world.autoHuntEnabled
+  elChkParadoxRewrite.checked = world.paradoxRewriteEnabled
+  elChkMetaErosion.checked = world.metaErosionEnabled
   document.querySelectorAll<HTMLButtonElement>('#seg-erasure-style button').forEach((b) => {
     b.classList.toggle('active', b.dataset.style === world.erasureStyle)
   })
@@ -971,8 +1188,8 @@ world.subscribe((ev) => {
     if (d) {
       const impact = previewDevilImpact(articles, d.id)
       freshHighlightKey = d.id
-      breakingMessage = `【自律捕食】顎刃が「${d.name}」を喰らった — 紙面から「${d.concept}」${impact} 箇所が消失`
-      pushToast(`顎刃が自律巡回で「${d.name}」を捕食！ニュースから ${impact} 語が消滅しました。`)
+      breakingMessage = `【自律捕食】顎刃が「${d.name}」を喰らった — 紙面から「${d.concept}」周辺 ${impact} 箇所が消失`
+      pushToast(`顎刃が自律巡回で「${d.name}」を捕食！ニュース ${impact} 箇所に波及しました。`)
       window.setTimeout(() => {
         freshHighlightKey = undefined
       }, 1500)
@@ -992,7 +1209,7 @@ function bindEvents(): void {
     renderAll()
   })
 
-  mustEl('btn-refresh-news').addEventListener('click', () => {
+  elBtnRefreshNews.addEventListener('click', () => {
     void refreshNews(true)
   })
   mustEl('btn-open-codex').addEventListener('click', () => {
@@ -1059,6 +1276,14 @@ function bindEvents(): void {
       renderAll()
     })
   })
+  elChkParadoxRewrite.addEventListener('change', () => {
+    world.setParadoxRewriteEnabled(elChkParadoxRewrite.checked)
+    renderAll()
+  })
+  elChkMetaErosion.addEventListener('change', () => {
+    world.setMetaErosionEnabled(elChkMetaErosion.checked)
+    renderAll()
+  })
   elChkAutoHunt.addEventListener('change', () => {
     world.setAutoHuntEnabled(elChkAutoHunt.checked)
     renderHunterStrip()
@@ -1091,20 +1316,21 @@ function bindEvents(): void {
 
 async function refreshNews(showToast = false): Promise<void> {
   const res = await loadAllNews(true)
-  articles = res.articles
+  baseArticles = res.articles
   newsSources = res.sources
   newsFetchedAt = res.fetchedAt
+  rebuildVisibleArticles()
   const totalEaten = world.eatenDevilIds.size + world.customEatenWords.size
   if (totalEaten > 0) {
-    const matcher = buildErasureMatcher(world.eatenDevilIds, world.customEatenWords)
+    const matcher = getCurrentMatcher()
     const stats = computeWorldErasureStats(articles, matcher)
-    breakingMessage = `【概念欠損】紙面全体で ${stats.totalHits} 箇所の言葉が消失中（捕食済み ${totalEaten} 件）`
+    breakingMessage = `【概念欠損】紙面全体で ${stats.totalHits} 箇所消失・${stats.totalRewrites} 箇所改変（捕食済み ${totalEaten} 件）`
   } else if (articles[0]) {
     breakingMessage = `${articles[0].title}（${articles[0].source}）`
   }
   renderAll()
   if (showToast) {
-    pushToast(`最新ニュース ${articles.length} 件を読み込みました。`)
+    pushToast(`最新ニュース ${baseArticles.length} 件を読み込みました。`)
   }
 }
 
@@ -1122,12 +1348,24 @@ declare global {
       world: GameWorld
       state: () => ReturnType<GameWorld['getStateSummary']> & {
         articleCount: number
+        worldHeadlineCount: number
         occultArticleCount: number
         erasedTotalHits: number
+        rewrittenTotalHits: number
+        cascadeTotalHits: number
         collapsePercent: number
         sources: string[]
         fetchedAt: string
       }
+      getRippleState: () => {
+        cascadeCount: number
+        rewriteCount: number
+        uiEffects: string[]
+        battleEffects: string[]
+        worldHeadlineIds: string[]
+        fearDeltas: Record<string, number>
+      }
+      triggerWikiRipple: (word: string) => Promise<string[]>
       eatWord: (word: string, articleId?: string) => ReturnType<GameWorld['eatConceptWord']>
       eat: (devilId: string) => boolean
       restore: (key: string) => boolean
@@ -1146,24 +1384,57 @@ declare global {
 window.__wordEater = {
   world,
   state: () => {
-    const matcher = buildErasureMatcher(world.eatenDevilIds, world.customEatenWords)
+    const matcher = getCurrentMatcher()
     const stats = computeWorldErasureStats(articles, matcher)
     return {
       ...world.getStateSummary(),
       articleCount: articles.length,
+      worldHeadlineCount: articles.filter((a) => a.kind === 'world_ripple').length,
       occultArticleCount: articles.filter((a) => a.category === 'occult').length,
       erasedTotalHits: stats.totalHits,
+      rewrittenTotalHits: stats.totalRewrites,
+      cascadeTotalHits: stats.totalCascadeHits,
       collapsePercent: stats.collapsePercent,
       sources: newsSources,
       fetchedAt: newsFetchedAt,
     }
   },
+  getRippleState: () => {
+    const r = getActiveRipple()
+    const fearDeltas: Record<string, number> = {}
+    for (const [k, v] of r.fearDeltas.entries()) {
+      fearDeltas[k] = v.delta
+    }
+    return {
+      cascadeCount: r.cascadeWords.size,
+      rewriteCount: r.rewrites.size,
+      uiEffects: [...r.uiEffects],
+      battleEffects: [...r.battleEffects],
+      worldHeadlineIds: r.worldHeadlines.map((h) => h.template.id),
+      fearDeltas,
+    }
+  },
+  triggerWikiRipple: async (word: string) => {
+    const clean = normalizeConceptWord(word)
+    const related = await fetchWikipediaRelatedWords(clean)
+    if (related.length > 0) {
+      world.setDynamicCascade(clean, related)
+    }
+    return related
+  },
   eatWord: (word: string, articleId?: string) => {
     const art = articleId ? articles.find((a) => a.id === articleId) : undefined
     const res = world.eatConceptWord(word, art)
     freshHighlightKey = res.eatenKey
+    if (res.eatenKey.startsWith('custom:')) {
+      const localWords = extractLocalCooccurrenceWords(res.conceptLabel, articles)
+      if (localWords.length > 0) {
+        world.setDynamicCascade(res.conceptLabel, localWords)
+      }
+      void triggerWikipediaCascade(res.conceptLabel)
+    }
     const impact = previewConceptWordImpact(articles, word)
-    breakingMessage = `【概念消失】「${res.conceptLabel}」が消失（${impact} 箇所）`
+    breakingMessage = `【概念消失】「${res.conceptLabel}」が消失（${impact} 箇所に波及）`
     renderAll()
     return res
   },
@@ -1174,7 +1445,7 @@ window.__wordEater = {
     return ok
   },
   restore: (key: string) => world.restoreKey(key),
-  evalFear: (word: string) => evaluateConceptFear(word, articles),
+  evalFear: (word: string) => evaluateConceptFear(word, articles, world.eatenDevilIds),
   startBattle: (word: string, articleId?: string) => {
     const art = articleId ? articles.find((a) => a.id === articleId) : undefined
     startConceptBattle(word, art)

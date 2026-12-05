@@ -356,6 +356,8 @@ button {
   font-weight: 700;
   background: #edf1f7;
   color: #334155;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pill-anomaly {
@@ -1105,36 +1107,38 @@ button {
 .battle-result-card {
   position: absolute;
   inset: 12px;
-  background: rgba(12, 10, 18, 0.94);
+  background: rgba(12, 10, 18, 0.96);
   border: 1px solid #fb7185;
   border-radius: 10px;
-  padding: 20px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
   text-align: center;
-  gap: 10px;
+  gap: 8px;
+  overflow-y: auto;
 }
 
 .battle-result-card h3 {
   margin: 0;
-  font-size: 20px;
+  font-size: 18px;
   color: #fda4af;
 }
 
 .battle-result-card p {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 13px;
   color: #e2e8f0;
-  line-height: 1.65;
+  line-height: 1.58;
 }
 
 .battle-result-actions {
   display: flex;
   gap: 8px;
   width: 100%;
-  margin-top: 6px;
+  margin-top: auto;
+  padding-top: 6px;
 }
 
 /* =========================================================
@@ -1298,3 +1302,130 @@ button {
   font-size: 12px;
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
 }
+
+/* =========================================================
+   v0.3 概念波及（辻褄合わせ・読者コメント・波及レポート・印刷新聞退化）
+   ========================================================= */
+.rewritten-token {
+  display: inline;
+  background: rgba(254, 226, 226, 0.55);
+  border-bottom: 1.5px dotted #b91c1c;
+  border-radius: 2px;
+  padding: 0 2px;
+  color: inherit;
+}
+
+@keyframes freshRewriteFlash {
+  0% {
+    background: #fef08a;
+  }
+  100% {
+    background: rgba(254, 226, 226, 0.55);
+  }
+}
+
+.rewritten-fresh {
+  animation: freshRewriteFlash 1.1s ease-out;
+}
+
+.erased-cascade {
+  opacity: 0.92;
+  outline: 1px dashed rgba(239, 68, 68, 0.45);
+}
+
+.comments-section {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.comments-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.comment-item {
+  padding: 9px 10px;
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  margin-bottom: 7px;
+  font-size: 12.5px;
+}
+
+.comment-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.comment-author {
+  font-weight: 800;
+  color: #334155;
+}
+
+.comment-text {
+  margin: 0;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+.ripple-report {
+  width: 100%;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(251, 113, 133, 0.45);
+  border-radius: 7px;
+  padding: 9px 10px;
+  font-size: 11.5px;
+  color: #f1f5f9;
+  line-height: 1.55;
+}
+
+.ripple-report-title {
+  font-weight: 800;
+  color: #fde047;
+  margin-bottom: 4px;
+}
+
+.ripple-line {
+  font-size: 11px;
+  color: #e2e8f0;
+}
+
+.cat-tab.tab-eroded {
+  color: #94a3b8;
+  text-decoration: line-through;
+}
+
+/* 電気・電波・レンズ消失時：印刷新聞紙モードへ退化 */
+body.meta-paper-print {
+  --paper-bg: #ebe6d8;
+  --surface: #f4efe4;
+  --ink: #1a1917;
+  --ink-muted: #575247;
+  --line: #cfc8b6;
+  --accent-red: #3f3b34;
+  --accent-red-dark: #1f1d19;
+  font-family: 'Yu Mincho', 'Hiragino Mincho ProN', Georgia, serif;
+}
+
+body.meta-paper-print .news-header,
+body.meta-paper-print .hunter-strip,
+body.meta-paper-print .hero-card,
+body.meta-paper-print .article-list,
+body.meta-paper-print .side-card {
+  filter: grayscale(100%) contrast(1.06);
+}
+
+body.meta-paper-print .rewritten-token {
+  background: rgba(120, 113, 108, 0.16);
+  border-bottom-color: #44403c;
+}
+
