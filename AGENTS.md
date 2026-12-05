@@ -23,6 +23,7 @@
 - `docs/kit/` — ゲーム作り知恵袋（進め方・見た目・コード見本）
 - `scripts/fetch-news.mjs` — 無料ニュース収集スクリプト（NHK RSS / Google News RSS / はてブ RSS / Wikipedia REST API → `public/news.json`）
 - `public/news.json` — 静的配信される無料ニュースデータ（Actions で定期更新＋フォールバック同梱）
+- `public/icons/` & `public/manifest.webmanifest` — 破れた辞書のオリジナルアプリアイコン（512/192/180/32px）＆ホーム画面追加用 PWA マニフェスト
 - `index.html` — 普通のニュースサイト風レイアウト＋バトル画面モーダル＋概念欠損図鑑ドロワー
 - `src/style.css` — リアルなニュースサイト UI（スマホ縦画面最優先・PC 2カラム）＋概念消滅（黒塗り/空白/ノイズ）演出＋バトル UI
 - `src/data/devils.ts` — オリジナル悪魔 18 種（大悪魔 3・弱点関連悪魔 7・日常自律悪魔 8）、消滅ワード辞書、弱点シナジー、異変ニュース記事

@@ -1,0 +1,24 @@
+{
+  "name": "WORD EATER — DAILY PULSE NEWS",
+  "short_name": "WORD EATER",
+  "description": "悪魔を喰らうと現実のニュースから言葉と関連概念が消滅・波及していくゲーム",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f161c",
+  "theme_color": "#14181f",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
