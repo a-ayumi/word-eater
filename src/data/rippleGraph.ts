@@ -50,10 +50,10 @@ export const UI_EFFECT_LABELS: Record<UiRippleEffect, string> = {
 }
 
 export const BATTLE_EFFECT_LABELS: Record<BattleRippleEffect, string> = {
-  'weaken-steel-blade': '【鉄】消失の副作用：主人公の斬撃 -25%（噛みつき +25%）',
-  'hide-hp-nums': '【数字】消失の副作用：敵味方のHP・ダメージ数値が「???」化',
+  'weaken-steel-blade': '【鉄】消失の副作用：ギアソー通常切断 -20%（弱点語は貫通）',
+  'hide-hp-nums': '【数字】消失の副作用：敵味方のHP・FEAR・ダメージ数値が「???」化',
   'monochrome-arena': '【鏡・レンズ】消失の副作用：戦場がモノクロ視界化',
-  'unstable-clock': '【時間】消失の副作用：クールダウン秒数非表示＆敵攻撃テンポが揺らぐ',
+  'unstable-clock': '【時間】消失の副作用：流れる言葉の速度テンポが不規則に揺らぐ',
 }
 
 export const RIPPLE_RULES: RippleRule[] = [
@@ -452,6 +452,190 @@ export const RIPPLE_RULES: RippleRule[] = [
       怪異: 12,
       幽霊: 10,
     },
+    uiEffects: [],
+    battleEffects: [],
+  },
+
+  // =========================================================
+  // 雑魚悪魔（16種）の波及ルール
+  // =========================================================
+  {
+    key: 'socks',
+    conceptLabel: '靴下',
+    cascadeWords: ['コインランドリー', '乾燥機', '足元', 'スニーカー', '素足'],
+    rewrites: [
+      { from: '靴下', to: '用途不明の小さな布袋' },
+      { from: 'コインランドリー', to: '衣類を回す部屋' },
+    ],
+    fearDeltas: {},
+    uiEffects: [],
+    battleEffects: [],
+  },
+  {
+    key: 'umbrella',
+    conceptLabel: '傘',
+    cascadeWords: ['傘立て', 'レインコート', '梅雨', '折りたたみ'],
+    rewrites: [
+      { from: 'ビニール傘', to: '透明な布棒' },
+      { from: '傘立て', to: '棒を挿す謎の籠' },
+    ],
+    fearDeltas: { 雨: 8, 豪雨: 8 },
+    uiEffects: [],
+    battleEffects: [],
+  },
+  {
+    key: 'stairs',
+    conceptLabel: '階段',
+    cascadeWords: ['手すり', '歩道橋', '踊り場', '段数', '転倒'],
+    rewrites: [
+      { from: '歩道橋', to: '宙に浮くコンクリート道' },
+      { from: '階段', to: 'ギザギザの坂' },
+    ],
+    fearDeltas: { 高所: 10, エレベーター: 12 },
+    uiEffects: [],
+    battleEffects: [],
+  },
+  {
+    key: 'alarm',
+    conceptLabel: '目覚まし',
+    cascadeWords: ['スヌーズ', '寝坊', '置き時計', '起床', '早朝'],
+    rewrites: [
+      { from: '目覚まし時計', to: '静かな枕元の飾り' },
+    ],
+    fearDeltas: { 締切: 10 },
+    uiEffects: [],
+    battleEffects: [],
+  },
+  {
+    key: 'elevator',
+    conceptLabel: 'エレベーター',
+    cascadeWords: ['昇降機', 'フロア', 'テナント', '重量センサー'],
+    rewrites: [
+      { from: 'エレベーター', to: '上下に動く密室箱' },
+    ],
+    fearDeltas: { 階段: 10, 高所: 8 },
+    uiEffects: [],
+    battleEffects: [],
+  },
+  {
+    key: 'mosquito',
+    conceptLabel: '蚊',
+    cascadeWords: ['殺虫剤', '虫除け', '羽音', 'かゆみ'],
+    rewrites: [
+      { from: '殺虫剤', to: '謎のスプレー缶' },
+    ],
+    fearDeltas: {},
+    uiEffects: [],
+    battleEffects: [],
+  },
+  {
+    key: 'lostitem',
+    conceptLabel: '忘れ物',
+    cascadeWords: ['遺失物', '落とし物', '定期入れ', '名札'],
+    rewrites: [
+      { from: '遺失物センター', to: '持ち主のない品物の博物館' },
+    ],
+    fearDeltas: { 孤独: 8 },
+    uiEffects: [],
+    battleEffects: [],
+  },
+  {
+    key: 'receipt',
+    conceptLabel: 'レシート',
+    cascadeWords: ['セルフレジ', 'レジ', 'ロール紙', '会計'],
+    rewrites: [
+      { from: 'レシート', to: '白い細長い紙切れ' },
+    ],
+    fearDeltas: {},
+    uiEffects: [],
+    battleEffects: [],
+  },
+  {
+    key: 'trafficlight',
+    conceptLabel: '信号',
+    cascadeWords: ['横断歩道', '交差点', '交通管制', '点滅'],
+    rewrites: [
+      { from: '信号機', to: '三つの丸いガラス箱' },
+      { from: '横断歩道', to: '白い縞模様の道' },
+    ],
+    fearDeltas: { 事故: 12, 渋滞: 10 },
+    uiEffects: [],
+    battleEffects: [],
+  },
+  {
+    key: 'stamp',
+    conceptLabel: 'ハンコ',
+    cascadeWords: ['朱肉', '押印', '印鑑', '印章店', '決裁'],
+    rewrites: [
+      { from: '朱肉', to: '赤いスポンジ皿' },
+    ],
+    fearDeltas: {},
+    uiEffects: [],
+    battleEffects: [],
+  },
+  {
+    key: 'cavity',
+    conceptLabel: '虫歯',
+    cascadeWords: ['歯科', '歯科医院', 'レントゲン', '奥歯', '歯医者'],
+    rewrites: [
+      { from: '歯科クリニック', to: '口の中を覗く白い部屋' },
+    ],
+    fearDeltas: {},
+    uiEffects: [],
+    battleEffects: [],
+  },
+  {
+    key: 'trafficjam',
+    conceptLabel: '渋滞',
+    cascadeWords: ['ブレーキ', '車列', '国道', '高速道路'],
+    rewrites: [
+      { from: 'ノロノロ運転', to: '静かな行進' },
+    ],
+    fearDeltas: { 事故: -6 },
+    uiEffects: [],
+    battleEffects: [],
+  },
+  {
+    key: 'crowdedtrain',
+    conceptLabel: '満員電車',
+    cascadeWords: ['つり革', '通勤路線', '終電', '改札', '乗客'],
+    rewrites: [
+      { from: 'つり革', to: '天井から垂れる白い輪' },
+    ],
+    fearDeltas: {},
+    uiEffects: [],
+    battleEffects: [],
+  },
+  {
+    key: 'notification',
+    conceptLabel: '通知',
+    cascadeWords: ['未読', 'バッジ', '着信', 'ホーム画面'],
+    rewrites: [
+      { from: '通知バッジ', to: '意味のない赤い点' },
+    ],
+    fearDeltas: { 締切: -8 },
+    uiEffects: [],
+    battleEffects: [],
+  },
+  {
+    key: 'shadow',
+    conceptLabel: '影',
+    cascadeWords: ['街灯', '日陰', 'シルエット', '人影'],
+    rewrites: [
+      { from: '自分の影', to: '足元の空白' },
+    ],
+    fearDeltas: { 闇: 14, 幽霊: 12 },
+    uiEffects: [],
+    battleEffects: [],
+  },
+  {
+    key: 'deadline',
+    conceptLabel: '締切',
+    cascadeWords: ['納期', 'カレンダー', '予定', '赤丸', '編集部'],
+    rewrites: [
+      { from: 'カレンダー', to: '数字の並んだ飾り紙' },
+    ],
+    fearDeltas: { 時間: -8 },
     uiEffects: [],
     battleEffects: [],
   },

@@ -7,7 +7,12 @@ import {
   collectActiveRippleState,
   getRippleRule,
 } from './data/rippleGraph'
-import { BattleEngine, type BattleResult } from './game/battle'
+import {
+  BATTLE_CANVAS_H,
+  BATTLE_CANVAS_W,
+  BattleEngine,
+  type BattleResult,
+} from './game/battle'
 import {
   buildErasureMatcher,
   computeWorldErasureStats,
@@ -150,12 +155,7 @@ const elBattleEnemyHpBar = mustEl<HTMLElement>('battle-enemy-hp-bar')
 const elBattleCombo = mustEl<HTMLElement>('battle-combo')
 const elBattleCanvas = mustEl<HTMLCanvasElement>('battle-canvas')
 const elBattleIntent = mustEl<HTMLElement>('battle-intent')
-const elBtnSlash = mustEl<HTMLButtonElement>('btn-act-slash')
-const elBtnDodge = mustEl<HTMLButtonElement>('btn-act-dodge')
-const elBtnBite = mustEl<HTMLButtonElement>('btn-act-bite')
-const elBtnBiteSub = mustEl<HTMLElement>('btn-act-bite-sub')
-const elBtnEat = mustEl<HTMLButtonElement>('btn-act-eat')
-const elBtnEatSub = mustEl<HTMLElement>('btn-act-eat-sub')
+const elBattleCollateralText = mustEl<HTMLElement>('battle-collateral-text')
 const elBattleResultCard = mustEl<HTMLElement>('battle-result-card')
 const elBattleResultBadge = mustEl<HTMLElement>('battle-result-badge')
 const elBattleResultTitle = mustEl<HTMLElement>('battle-result-title')
@@ -678,7 +678,7 @@ function renderDeductionPanel(container: HTMLElement, sourceArticle?: NewsArticl
 
   const candidates = sourceArticle
     ? extractCandidateWords(sourceArticle)
-    : ['爆弾', '火薬', '導火線', '鉄', '台風', '雨', '雷', '監視', 'レンズ', '電波', '地震', '幽霊', '波動']
+    : ['靴下', '傘', '蚊', '階段', '満員電車', '爆弾', '火薬', '導火線', '鉄', '台風', '監視', '地震', '幽霊']
 
   let selectedWord = candidates[0] || ''
 
@@ -882,23 +882,14 @@ function syncBattleHud(): void {
   elBattleCombo.textContent = snap.hideNumbers ? '? HIT' : `${snap.combo} HIT`
   elBattleIntent.textContent = snap.enemyIntentText
 
-  elBtnBite.disabled = snap.biteCooldown > 0 || snap.result !== 'ongoing'
-  elBtnBiteSub.textContent =
-    snap.biteCooldown > 0
-      ? snap.unstableClock
-        ? '準備中…'
-        : `準備中 ${snap.biteCooldown.toFixed(1)}秒`
-      : '装甲貫通 [L]'
-
-  elBtnDodge.disabled = snap.dodgeCooldown > 0 || snap.result !== 'ongoing'
-
-  elBtnEat.disabled = !snap.canEat
-  elBtnEat.classList.toggle('ready', snap.canEat)
-  elBtnEatSub.textContent = snap.canEat
-    ? '今すぐ喰らえ！ [E]'
-    : snap.hideNumbers
-      ? '瀕死で解禁 [E]'
-      : 'HP28%以下で解禁 [E]'
+  if (snap.hostagesSliced > 0 || snap.catsSliced > 0) {
+    const parts: string[] = []
+    if (snap.hostagesSliced > 0) parts.push(`人質巻込 ${snap.hostagesSliced}人`)
+    if (snap.catsSliced > 0) parts.push(`猫被害 ${snap.catsSliced}匹`)
+    elBattleCollateralText.textContent = parts.join(' ／ ')
+  } else {
+    elBattleCollateralText.textContent = 'スワイプで斬る・HP自動回復'
+  }
 }
 
 function renderBattleRippleReport(
@@ -942,6 +933,13 @@ function handleBattleFinish(
     return
   }
 
+  const hostagesSliced = activeBattleCtx?.engine.hostagesSliced ?? 0
+  const hostageSuffix =
+    hostagesSliced > 0
+      ? `（※討伐中に現場の人質 ${hostagesSliced} 名がギアソーに巻き込まれました）`
+      : ''
+  const tickerHostageSuffix = hostagesSliced > 0 ? `（※現場巻込 ${hostagesSliced}名）` : ''
+
   elBattleResultCard.classList.remove('hidden')
 
   if (res === 'eaten') {
@@ -967,29 +965,29 @@ function handleBattleFinish(
       elBattleResultBadge.textContent = '推理的中・元凶討伐'
       elBattleResultTitle.textContent = `元凶「${outcome.devilName}」を捕食した！`
       elBattleResultDesc.textContent =
-        `推理が的中！ 悪さをしていた本当の悪魔を討伐し、概念「${outcome.conceptLabel}」を世界から消去しました。ニュース紙面から ${impact} 箇所の言葉が消失・改変されました。`
-      breakingMessage = `【元凶討伐】「${outcome.conceptLabel}」が世界から消滅 — 記事 ${impact} 箇所に波及`
+        `推理が的中！ 悪さをしていた本当の悪魔を討伐し、概念「${outcome.conceptLabel}」を世界から消去しました。ニュース紙面から ${impact} 箇所の言葉が消失・改変されました。${hostageSuffix}`
+      breakingMessage = `【元凶討伐】「${outcome.conceptLabel}」が世界から消滅 — 記事 ${impact} 箇所に波及${tickerHostageSuffix}`
     } else if (outcome.verdict === 'wrong_target') {
       elBattleResultBadge.classList.add('verdict-wrong')
       elBattleResultBadge.textContent = '誤推理・元凶はまだ健在'
       elBattleResultTitle.textContent = `「${outcome.conceptLabel}」は消えた……が、元凶ではない！`
       elBattleResultDesc.textContent =
-        `「${outcome.devilName}」を喰らったことで、紙面から ${impact} 箇所の「${outcome.conceptLabel}」関連語が消失しました。しかし、この記事で悪さをしている本当の悪魔はまだ死んでいません！`
-      breakingMessage = `【概念消失】「${outcome.conceptLabel}」が消失（${impact} 箇所に波及） — 異常事態はなお継続中`
+        `「${outcome.devilName}」を喰らったことで、紙面から ${impact} 箇所の「${outcome.conceptLabel}」関連語が消失しました。しかし、この記事で悪さをしている本当の悪魔はまだ死んでいません！${hostageSuffix}`
+      breakingMessage = `【概念消失】「${outcome.conceptLabel}」が消失（${impact} 箇所に波及） — 異常事態はなお継続中${tickerHostageSuffix}`
     } else if (outcome.verdict === 'false_alarm') {
       elBattleResultBadge.classList.add('verdict-false')
       elBattleResultBadge.textContent = '空振り・ただのニュースだった'
       elBattleResultTitle.textContent = `「${outcome.conceptLabel}」が世界から消えた`
       elBattleResultDesc.textContent =
-        `「${outcome.devilName}」を喰らい、ニュースから ${impact} 箇所の言葉が失われました。……しかし、もともとこの記事に悪魔の仕業はなかったようです。`
-      breakingMessage = `【概念消失】「${outcome.conceptLabel}」に関する記述が ${impact} 箇所から消失`
+        `「${outcome.devilName}」を喰らい、ニュースから ${impact} 箇所の言葉が失われました。……しかし、もともとこの記事に悪魔の仕業はなかったようです。${hostageSuffix}`
+      breakingMessage = `【概念消失】「${outcome.conceptLabel}」に関する記述が ${impact} 箇所から消失${tickerHostageSuffix}`
     } else {
       elBattleResultBadge.classList.add('verdict-hit')
       elBattleResultBadge.textContent = '概念捕食完了'
       elBattleResultTitle.textContent = `「${outcome.conceptLabel}」を捕食した！`
       elBattleResultDesc.textContent =
-        `${outcome.devilName}を喰い尽くし、ニュース紙面から ${impact} 箇所の言葉が消失・改変されました。`
-      breakingMessage = `【概念消失】「${outcome.conceptLabel}」が世界から消滅 — 記事 ${impact} 箇所に波及`
+        `${outcome.devilName}を喰い尽くし、ニュース紙面から ${impact} 箇所の言葉が消失・改変されました。${hostageSuffix}`
+      breakingMessage = `【概念消失】「${outcome.conceptLabel}」が世界から消滅 — 記事 ${impact} 箇所に波及${tickerHostageSuffix}`
     }
 
     renderBattleRippleReport(outcome.eatenKey, outcome.conceptLabel, dynamicWords)
@@ -1003,7 +1001,7 @@ function handleBattleFinish(
     elBattleRippleReport.classList.add('hidden')
     elBattleResultTitle.textContent = '顎刃が撃退された…'
     elBattleResultDesc.textContent =
-      `${spec.name}は強い恐怖を集めており正面突破は容易ではありません。ニュースから関連する構成概念の悪魔を先に喰らって弱体化させるか、赤い予兆に合わせた「回避（Shift）」でジャスト回避を狙いましょう！`
+      `${spec.name}の恐怖の反動に耐えきれませんでした！ HPは自動で回復するので少し様子を見つつ、人質を斬って回復したり、関連する構成概念の悪魔を先に喰らって弱体化しましょう。（※🐱猫だけは絶対に斬らないでください！）`
     elBtnBattleRetry.classList.remove('hidden')
   }
 }
@@ -1235,11 +1233,71 @@ function bindEvents(): void {
     elOfflineModal.classList.add('hidden')
   })
 
-  // バトル操作
-  elBtnSlash.addEventListener('click', () => activeBattleCtx?.engine.actionSlash())
-  elBtnDodge.addEventListener('click', () => activeBattleCtx?.engine.actionDodge())
-  elBtnBite.addEventListener('click', () => activeBattleCtx?.engine.actionBite())
-  elBtnEat.addEventListener('click', () => activeBattleCtx?.engine.actionEat())
+  // バトル操作：キャンバス上をスワイプ／タップしてギアソーで斬る
+  let slicingPointerId: number | null = null
+  let lastSlicePos: { x: number; y: number } | null = null
+  let sliceMoved = false
+
+  const toCanvasCoords = (ev: PointerEvent): { x: number; y: number } => {
+    const rect = elBattleCanvas.getBoundingClientRect()
+    const scaleX = BATTLE_CANVAS_W / Math.max(1, rect.width)
+    const scaleY = BATTLE_CANVAS_H / Math.max(1, rect.height)
+    return {
+      x: (ev.clientX - rect.left) * scaleX,
+      y: (ev.clientY - rect.top) * scaleY,
+    }
+  }
+
+  elBattleCanvas.addEventListener('pointerdown', (ev) => {
+    if (!activeBattleCtx || activeBattleCtx.engine.result !== 'ongoing') return
+    ev.preventDefault()
+    slicingPointerId = ev.pointerId
+    try {
+      elBattleCanvas.setPointerCapture(ev.pointerId)
+    } catch {
+      // 一部環境で setPointerCapture が失敗しても継続
+    }
+    const pos = toCanvasCoords(ev)
+    lastSlicePos = pos
+    sliceMoved = false
+    activeBattleCtx.engine.setPointerState(pos.x, pos.y, true)
+  })
+
+  elBattleCanvas.addEventListener('pointermove', (ev) => {
+    if (!activeBattleCtx || activeBattleCtx.engine.result !== 'ongoing') return
+    const pos = toCanvasCoords(ev)
+    if (slicingPointerId !== ev.pointerId || !lastSlicePos) {
+      if (ev.pointerType === 'mouse') {
+        activeBattleCtx.engine.setPointerState(pos.x, pos.y, false)
+      }
+      return
+    }
+    ev.preventDefault()
+    const dist = Math.hypot(pos.x - lastSlicePos.x, pos.y - lastSlicePos.y)
+    if (dist >= 3) {
+      sliceMoved = true
+      activeBattleCtx.engine.sliceSegment(lastSlicePos.x, lastSlicePos.y, pos.x, pos.y)
+      lastSlicePos = pos
+    }
+  })
+
+  const endSlice = (ev: PointerEvent) => {
+    if (slicingPointerId !== ev.pointerId) return
+    if (activeBattleCtx && lastSlicePos && !sliceMoved) {
+      // 短いタップでもその場を軽く一閃できる
+      activeBattleCtx.engine.sliceAtPoint(lastSlicePos.x, lastSlicePos.y)
+    }
+    slicingPointerId = null
+    lastSlicePos = null
+    sliceMoved = false
+    if (activeBattleCtx) {
+      activeBattleCtx.engine.setPointerState(BATTLE_CANVAS_W * 0.5, BATTLE_CANVAS_H - 20, false)
+    }
+  }
+
+  elBattleCanvas.addEventListener('pointerup', endSlice)
+  elBattleCanvas.addEventListener('pointercancel', endSlice)
+
   mustEl('btn-battle-retreat').addEventListener('click', () => activeBattleCtx?.engine.retreat())
   elBtnBattleBack.addEventListener('click', () => {
     elBattleModal.classList.add('hidden')
@@ -1253,18 +1311,11 @@ function bindEvents(): void {
 
   window.addEventListener('keydown', (ev) => {
     if (!activeBattleCtx || elBattleModal.classList.contains('hidden')) return
-    if (ev.code === 'Space' || ev.key === 'j' || ev.key === 'J') {
-      ev.preventDefault()
-      activeBattleCtx.engine.actionSlash()
-    } else if (ev.key === 'Shift' || ev.key === 'k' || ev.key === 'K') {
-      ev.preventDefault()
-      activeBattleCtx.engine.actionDodge()
-    } else if (ev.key === 'l' || ev.key === 'L') {
-      ev.preventDefault()
-      activeBattleCtx.engine.actionBite()
-    } else if (ev.key === 'e' || ev.key === 'E') {
-      ev.preventDefault()
-      activeBattleCtx.engine.actionEat()
+    if (ev.key === 'e' || ev.key === 'E' || ev.key === 'Enter') {
+      if (activeBattleCtx.engine.canEat()) {
+        ev.preventDefault()
+        activeBattleCtx.engine.actionEat()
+      }
     }
   })
 

@@ -190,6 +190,86 @@ const DEVIL_ARTICLE_COMMENTS: Record<string, ArticleComment[]> = {
       text: '全キャリアの回線が同時に同じ帯域で潰されるのは異常事態だよ。',
     },
   ],
+  'devil-news-socks': [
+    {
+      id: 'c-socks-1',
+      author: '一人暮らし学生',
+      timeLabel: '14分前',
+      likes: 38,
+      text: 'うわ、俺も先週あそこのコインランドリーで右足の靴下だけ消えた！ 絶対に乾燥機の奥に何か棲んでる。',
+    },
+    {
+      id: 'c-socks-2',
+      author: '洗濯係',
+      timeLabel: '7分前',
+      likes: 15,
+      text: '靴下が片方なくなるのなんてあるあるでしょ…と思ってたけど、全員右足だけ消えるのはちょっと怖い。',
+    },
+  ],
+  'devil-news-umbrella': [
+    {
+      id: 'c-umb-1',
+      author: '朝ラン市民',
+      timeLabel: '19分前',
+      likes: 44,
+      text: '早朝に公園を走ったら、ビニール傘が50本きれいに丸く立ってて本当にビビった。あれ人間の仕業じゃないよ。',
+    },
+    {
+      id: 'c-umb-2',
+      author: 'コンビニ常連',
+      timeLabel: '9分前',
+      likes: 13,
+      text: '俺の透明傘もそこに混ざってそう。取りに行こうかな……。',
+    },
+  ],
+  'devil-news-stairs': [
+    {
+      id: 'c-st-new-1',
+      author: '地元高校生',
+      timeLabel: '22分前',
+      likes: 51,
+      text: '部活帰りに友達と数えたら本当に25段あったのに、翌朝は24段だった。夕方の歩道橋だけ段が増える。',
+    },
+    {
+      id: 'c-st-new-2',
+      author: '建築士',
+      timeLabel: '11分前',
+      likes: 18,
+      text: '物理的に階段が増えるわけがないけど、同じ段で全員が踏み外すなら何かしら怪異めいた現象かもな。',
+    },
+  ],
+  'devil-news-elevator': [
+    {
+      id: 'c-el-1',
+      author: 'ビル清掃員',
+      timeLabel: '30分前',
+      likes: 47,
+      text: '誰もいない4階で扉が開いた瞬間、冷たい風と一緒に重量計の数字がポンと跳ね上がるんだよな……。',
+    },
+    {
+      id: 'c-el-2',
+      author: '残業会社員',
+      timeLabel: '16分前',
+      likes: 22,
+      text: '昨日そのビルで階段使って降りたわ。エレベーターだけは勘弁してほしい。',
+    },
+  ],
+  'devil-news-shadow': [
+    {
+      id: 'c-sh-1',
+      author: '犬の散歩中',
+      timeLabel: '40分前',
+      likes: 35,
+      text: '動画見て半信半疑で行ったけど、立ち止まったのに自分の影だけ一歩前へ歩いてマジで走って逃げた。',
+    },
+    {
+      id: 'c-sh-2',
+      author: '写真部',
+      timeLabel: '25分前',
+      likes: 14,
+      text: 'LED街灯のちらつきとスマホのシャッター速度じゃ説明できない動き方してるんだよなあ。',
+    },
+  ],
 }
 
 const WORLD_RIPPLE_COMMENTS: ArticleComment[] = [

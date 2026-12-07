@@ -221,7 +221,12 @@ export async function loadAllNews(includeBrowserLive = true): Promise<NewsLoadRe
 
   for (const fb of fallbacks) {
     if (existingTitles.has(fb.title)) continue
-    if (realArticles.length < 14 || (fb.category === 'occult' && occultRealCount < 4)) {
+    const isSmallDecoy = fb.id.startsWith('fb-small-')
+    if (
+      realArticles.length < 14 ||
+      isSmallDecoy ||
+      (fb.category === 'occult' && occultRealCount < 4)
+    ) {
       realArticles.push(fb)
       existingTitles.add(fb.title)
     }

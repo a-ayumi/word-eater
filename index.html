@@ -146,7 +146,7 @@
 
           <div class="battle-hud">
             <div class="hp-col">
-              <div class="hp-label"><span>顎刃（あなた）</span><span id="battle-player-hp-text">100 / 100</span></div>
+              <div class="hp-label"><span>顎刃 <em class="regen-tag">+自動回復</em></span><span id="battle-player-hp-text">100 / 100</span></div>
               <div class="hp-track"><div class="hp-fill hp-player" id="battle-player-hp-bar"></div></div>
             </div>
             <div class="combo-pill" id="battle-combo">0 HIT</div>
@@ -157,28 +157,16 @@
           </div>
 
           <div class="battle-stage-wrap">
-            <canvas id="battle-canvas" width="420" height="260"></canvas>
+            <canvas id="battle-canvas" width="420" height="360"></canvas>
           </div>
 
-          <div class="battle-intent" id="battle-intent">様子をうかがっている…</div>
+          <div class="battle-intent" id="battle-intent">画面をスワイプして流れる言葉を斬れ！</div>
 
-          <div class="battle-controls">
-            <button type="button" class="b-btn b-slash" id="btn-act-slash">
-              <strong>斬撃</strong>
-              <span>連撃コンボ [Space]</span>
-            </button>
-            <button type="button" class="b-btn b-dodge" id="btn-act-dodge">
-              <strong>回避</strong>
-              <span>予兆でジャスト [Shift]</span>
-            </button>
-            <button type="button" class="b-btn b-bite" id="btn-act-bite">
-              <strong>噛みつき</strong>
-              <span id="btn-act-bite-sub">装甲貫通 [L]</span>
-            </button>
-            <button type="button" class="b-btn b-eat" id="btn-act-eat" disabled>
-              <strong>捕食（EAT）</strong>
-              <span id="btn-act-eat-sub">HP28%以下で解禁 [E]</span>
-            </button>
+          <div class="battle-slicer-legend" aria-label="ギアソー操作ガイド">
+            <div class="legend-chip legend-red"><strong>赤・高恐怖</strong><span>両者大ダメ／見逃すと敵回復</span></div>
+            <div class="legend-chip legend-hostage"><strong>人質</strong><span>斬ってOK・HP回復＆敵小ダメ</span></div>
+            <div class="legend-chip legend-cat"><strong>🐱 猫</strong><span>絶対斬るな！大反動＆敵回復</span></div>
+            <div class="legend-chip legend-saw"><strong>ギアソー</strong><span id="battle-collateral-text">スワイプで斬る・HP自動回復</span></div>
           </div>
 
           <!-- バトル結果オーバーレイ -->

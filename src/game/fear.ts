@@ -158,6 +158,19 @@ const BASE_FEAR_DICT: Record<string, number> = {
   花: 14,
   猫: 14,
   犬: 18,
+  靴下: 12,
+  傘: 16,
+  階段: 26,
+  目覚まし: 22,
+  エレベーター: 34,
+  蚊: 24,
+  忘れ物: 25,
+  レシート: 14,
+  信号: 28,
+  ハンコ: 18,
+  虫歯: 46,
+  満員電車: 44,
+  通知: 32,
 }
 
 const SCARY_KANJI = /[死殺血火爆発毒呪闇霊鬼戦災病痛破壊墜落暗黒雷嵐銃剣牙恐怖絶滅葬墓獄魔怨祟疫]/g
@@ -193,7 +206,7 @@ export function normalizeConceptWord(raw: string): string {
 }
 
 /**
- * 入力された単語が既知の 18 悪魔のどれかに該当するかを判定する。
+ * 入力された単語が既知の概念悪魔のどれかに該当するかを判定する。
  * 例：「爆発」「ボム」→ 'bomb'、「炎」「火」→ 'gunpowder'、「お金」「円」→ 'coin'
  */
 export function matchKnownDevilByWord(rawWord: string): DevilSpec | undefined {
@@ -459,7 +472,7 @@ export function extractCandidateWords(article: NewsArticle): string[] {
       primaryHits.push(v)
     }
   }
-  for (const one of ['鉄', '火', '炎', '雨', '雷', '雪', '氷', '鏡', '鍵', '円', '声', '線', '車']) {
+  for (const one of ['鉄', '火', '炎', '雨', '雷', '雪', '氷', '鏡', '鍵', '円', '声', '線', '車', '傘', '蚊', '影']) {
     if (text.includes(one) && !primaryHits.some((p) => p.includes(one))) {
       primaryHits.push(one)
     }
